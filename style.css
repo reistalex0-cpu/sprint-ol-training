@@ -144,6 +144,9 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
   .side{inset:auto 0 0 0;width:auto;flex-direction:row;justify-content:space-around;padding:4px 4px calc(4px + env(safe-area-inset-bottom));overflow:hidden}
   .side .brand,.side a.more{display:none}
   .side a.only-m{display:flex!important}
+  .not-m{display:none}
+  .chat.full{height:calc(100dvh - 128px - env(safe-area-inset-bottom));min-height:0;margin:0}
+  main:has(>.chat.full){padding-bottom:calc(70px + env(safe-area-inset-bottom))}
   .side a.only-m.on{background:var(--pri);color:#fff}
   .side a{flex:1 1 0;flex-direction:column;justify-content:center;gap:2px;font-size:10.5px;padding:6px 2px;text-align:center;white-space:nowrap}
   .app{margin-left:0}

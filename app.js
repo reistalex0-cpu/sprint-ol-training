@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.4.5';
+const VERSION = '2.5.0';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -860,7 +860,7 @@ function render() {
   const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'einstellungen', 'mehr'].includes(name);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + ({ olEdit: 'ol', aktivitaet: 'kalender', einheit: 'kalender' }[name] || name)) || a.removeAttribute('aria-current'));
   document.querySelectorAll('#tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
-  $('#tabs a.only-m').classList.toggle('on', moreTab);
+  $('#tabs a[href="#mehr"]').classList.toggle('on', moreTab);
   try { views[name](v, arg); } catch (e) { console.error(e); rc(v, h('div', { class: 'empty' }, 'Fehler in der Ansicht: ' + e.message)); }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });

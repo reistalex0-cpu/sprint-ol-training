@@ -151,11 +151,17 @@ function fitTiles(now, prev) {
 const formColor = f => f > 5 ? 'var(--ok)' : f < -30 ? 'var(--bad)' : f < -10 ? 'var(--warn)' : null;
 
 /* ---------- Start ---------- */
+function chatSection(full) {
+  const chatBox = h('section', { class: 'card chat' + (full ? ' full' : '') });
+  const mountChat = () => { if (!chatBox.isConnected && T.chat && chatBox.dataset.m) return; chatBox.dataset.m = 1; T.chat ? T.chat.mount(chatBox) : rc(chatBox, h('div', { class: 'empty', style: 'margin:14px' }, 'Chat wird geladen …')); };
+  mountChat(); if (!T.chat) addEventListener('ta-chat-ready', mountChat, { once: true });
+  return chatBox;
+}
+views.chat = el => rc(el, chatSection(true));
 views.heute = el => {
   const d = T.data, t = today();
-  const chatBox = h('section', { class: 'card chat' });
-  const mountChat = () => T.chat ? T.chat.mount(chatBox) : rc(chatBox, h('div', { class: 'empty', style: 'margin:14px' }, 'Chat wird geladen …'));
-  mountChat(); if (!T.chat) addEventListener('ta-chat-ready', mountChat, { once: true });
+  /* Am Handy ist der Chat ein eigener Reiter (views.chat), auf dem grossen Bildschirm steht er auf der Startseite. */
+  const chatBox = isMob() ? null : chatSection();
 
   const race = T.nextRaces(1, ['A'])[0] || T.nextRaces(1)[0];
   const ph = T.curPhase(), wk = T.curWeek();
@@ -172,7 +178,7 @@ views.heute = el => {
   const races = T.nextRaces(4);
   const raceBox = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, 'Anlässe'), h('a', { href: '#anlaesse', class: 'small' }, 'Alle')),
     h('ul', { class: 'list' }, races.map(a => h('li', null, h('span', { class: 'date' }, fmtDs(a.von)), h('div', { style: 'flex:1' }, a.name, ' ', h('span', { class: 'tag prio' + a.prio }, a.prio), h('div', { class: 'small muted' }, T.prioInfo(a.prio).text)), h('span', { class: 'small muted' }, daysBetween(t, a.von) > 0 ? daysBetween(t, a.von) + ' T' : 'jetzt')))));
-  rc(el, h('div', { class: 'home' }, chatBox, h('div', { style: 'display:grid;gap:12px' }, h('div', null, kp, fit), weekBox, dayBox, raceBox, taskBox)));
+  rc(el, h('div', { class: chatBox ? 'home' : null }, chatBox, h('div', { style: 'display:grid;gap:12px' }, h('div', null, kp, fit), weekBox, dayBox, raceBox, taskBox)));
 
   if (!icu.ok()) { dayBox.append(T.noIcu()); return; }
   const mo = monday(t);
