@@ -99,6 +99,13 @@ function lineChart(x, ser, opt = {}) {
     for (let i = 0; i <= 3; i++) { const v = mn + (mx - mn) * i / 3, y = Y(v); svg.append(s('line', { x1: padL, x2: W - 6, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 1 }), s('text', { x: padL - 5, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)' }, (ser[0].fmt || (q => Math.round(q)))(v))); }
     if (opt.zero != null && mn < opt.zero && mx > opt.zero) svg.append(s('line', { x1: padL, x2: W - 6, y1: Y(opt.zero), y2: Y(opt.zero), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
     (opt.xticks || []).forEach(([v, l]) => svg.append(s('text', { x: X(v), y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, l)));
+    const bands = opt.bands || [];
+    bands.forEach((q, k) => {
+      const xa = X(Math.max(x0, q.a)), xb = X(Math.min(x1, q.b)), w = Math.max(1, xb - xa);
+      svg.append(s('rect', { x: xa, y: padT, width: w, height: H - padT - padB, fill: q.work ? (q.color || 'var(--pri)') : 'var(--muted)', opacity: q.work ? .13 : (k % 2 ? .05 : 0) }));
+      svg.append(s('line', { x1: xa, x2: xa, y1: padT, y2: H - padB, stroke: 'var(--muted)', 'stroke-width': .6, opacity: .55 }));
+      if (q.short && w >= 13) svg.append(s('text', { x: xa + w / 2, y: padT + 11, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 600, fill: q.work ? 'var(--ink)' : 'var(--muted)' }, q.short));
+    });
     (opt.marks || []).forEach(([v, l, c]) => { svg.append(s('line', { x1: X(v), x2: X(v), y1: padT, y2: H - padB, stroke: c || 'var(--race)', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' })); if (l) svg.append(s('text', { x: X(v) + 3, y: padT + 10, 'font-size': 10.5, fill: c || 'var(--race)' }, l)); });
     const step = Math.max(1, Math.floor(x.length / (W * 1.5)));
     ser.forEach(q => {
@@ -114,6 +121,7 @@ function lineChart(x, ser, opt = {}) {
       const i = Math.abs(x[lo] - xv) < Math.abs(x[hi] - xv) ? lo : hi;
       cur.setAttribute('x1', X(x[i])); cur.setAttribute('x2', X(x[i])); cur.setAttribute('visibility', 'visible');
       tip.textContent = (opt.xfmt ? opt.xfmt(x[i], i) + ': ' : '') + ser.map(q => q.label + ' ' + (q.y[i] == null ? '-' : (q.fmt || (v => Math.round(v)))(q.y[i]))).join(' · ');
+      const bd = bands.find(q => x[i] >= q.a && x[i] <= q.b); if (bd && bd.tip) tip.textContent += ' · ' + bd.tip;
       if (opt.onHover) opt.onHover(i);
     };
     svg.onpointermove = move; svg.onpointerdown = move;
@@ -331,7 +339,9 @@ views.aktivitaet = (el, id) => {
       h('div', { class: 'grid', style: 'margin-top:12px' }, zoneBar(a.icu_hr_zone_times, 'Zeit in Pulszonen'), zoneBar(a.pace_zone_times, 'Zeit in Tempozonen'), zoneBar(a.icu_zone_times, 'Zeit in Leistungszonen')),
       ivBox);
     mapBox.hidden = true;
-    getStreams(a.id).then(st => {
+    const ivP = icu.api('/activity/' + encodeURIComponent(id) + '/intervals').catch(() => null);
+    getStreams(a.id).then(async st => {
+      const ivAll = ((await ivP) || {}).icu_intervals || [];
       const ll = latlngOf(st), pts = ll.filter(Boolean), time = streamOf(st, 'time'), dist = streamOf(st, 'distance');
       let marker = null, map = null;
       if (pts.length > 1) { mapBox.hidden = false; map = trackMap(mapBox, pts); marker = L.circleMarker(pts[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#1565c0', fillOpacity: 1 }).addTo(map); }
@@ -340,18 +350,29 @@ views.aktivitaet = (el, id) => {
       const xt = []; if (useD) { const stp = [0.5, 1, 2, 5, 10, 20].find(q => x[x.length - 1] / 1000 / q <= 10) || 50; for (let k = stp; k * 1000 < x[x.length - 1]; k += stp) xt.push([k * 1000, k + ' km']); } else { const stp = [300, 600, 900, 1800, 3600].find(q => x[x.length - 1] / q <= 10) || 7200; for (let k = stp; k < x[x.length - 1]; k += stp) xt.push([k, fmtT(k)]); }
       const onHover = i => { if (marker && ll[i]) marker.setLatLng([ll[i][0], ll[i][1]]); };
       const hr = streamOf(st, 'heartrate'), alt = streamOf(st, 'altitude'), vel = streamOf(st, 'velocity_smooth');
+      /* Abschnitte und Intervalle als Bereiche in den Grafiken (Belastung farbig, Pause neutral) */
+      const idxAt = sec => { if (!time) return 0; let lo = 0, hi = time.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (time[m] < sec) lo = m; else hi = m; } return hi; };
+      let wn = 0;
+      const bands = ivAll.length < 2 || ivAll.length > 80 ? [] : ivAll.map((q, k) => {
+        const i0 = Math.min(x.length - 1, q.start_index ?? idxAt(q.start_time || 0)), i1 = Math.min(x.length - 1, q.end_index ?? idxAt(q.end_time ?? ((q.start_time || 0) + (q.elapsed_time || 0))));
+        const work = q.type === 'WORK', art = work ? 'Belastung' : q.type === 'RECOVERY' ? 'Pause' : 'Abschnitt'; if (work) wn++;
+        return { a: x[i0], b: x[i1], work, short: work ? String(wn) : '', tip: (work ? 'Intervall ' + wn : art + ' ' + (k + 1)) + (q.label ? ' «' + q.label + '»' : '') + ': ' + [fmtT(q.moving_time || q.elapsed_time), km(q.distance), q.average_speed ? pace(q.average_speed) : '', q.average_heartrate ? 'Ø Puls ' + Math.round(q.average_heartrate) : ''].filter(Boolean).join(', ') };
+      }).filter(q => q.b > q.a);
+      if (bands.length && !bands.some(q => q.work)) bands.forEach((q, k) => { q.short = String(k + 1); });
+      const bandNote = bands.length ? (bands.some(q => q.work) ? 'Farbige Bereiche sind Belastungsintervalle (Nummer wie in der Tabelle unten), dazwischen Pausen. ' : 'Die Bereiche sind die Abschnitte der Einheit (Nummer wie in der Tabelle unten). ') : '';
       const card = (title, node) => h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, title), node);
-      if (hr) charts.append(card('Puls', lineChart(x, [{ y: hr, color: '#e53935', label: 'Puls' }], { xticks: xt, xfmt, onHover, label: 'Pulsverlauf', hint: 'Mit der Maus oder dem Finger über das Diagramm fahren: Der Punkt auf der Karte folgt.' })));
+      if (hr) charts.append(card('Puls', lineChart(x, [{ y: hr, color: '#e53935', label: 'Puls' }], { xticks: xt, xfmt, onHover, bands, label: 'Pulsverlauf', hint: bandNote + 'Mit der Maus oder dem Finger über das Diagramm fahren: Der Punkt auf der Karte folgt.' })));
       if (vel && (isRun(a.type) || /hike|walk/i.test(a.type))) {
         const pc = vel.map(v => v && v > 0.8 ? Math.min(900, 1000 / v) : null), ok = pc.filter(Boolean).sort((p, q) => p - q);
-        charts.append(card('Tempo', lineChart(x, [{ y: pc.map(v => v == null ? null : -v), color: '#1565c0', label: 'Tempo', fmt: v => fmtT(-v) }], { xticks: xt, xfmt: (v, i) => xfmt(v, i), onHover, min: -(ok[Math.floor(ok.length * .97)] || 600), max: -(ok[Math.floor(ok.length * .01)] || 180), label: 'Tempoverlauf in Minuten pro Kilometer' })));
-      } else if (vel) charts.append(card('Geschwindigkeit', lineChart(x, [{ y: vel.map(v => v == null ? null : v * 3.6), color: '#1565c0', label: 'km/h', fmt: v => v.toFixed(1) }], { xticks: xt, xfmt, onHover })));
-      if (alt) charts.append(card('Höhe', lineChart(x, [{ y: alt, color: '#6d4c41', label: 'Höhe m', fill: true }], { xticks: xt, xfmt, onHover, h: 110 })));
+        charts.append(card('Tempo', lineChart(x, [{ y: pc.map(v => v == null ? null : -v), color: '#1565c0', label: 'Tempo', fmt: v => fmtT(-v) }], { xticks: xt, xfmt: (v, i) => xfmt(v, i), onHover, bands, min: -(ok[Math.floor(ok.length * .97)] || 600), max: -(ok[Math.floor(ok.length * .01)] || 180), label: 'Tempoverlauf in Minuten pro Kilometer' })));
+      } else if (vel) charts.append(card('Geschwindigkeit', lineChart(x, [{ y: vel.map(v => v == null ? null : v * 3.6), color: '#1565c0', label: 'km/h', fmt: v => v.toFixed(1) }], { xticks: xt, xfmt, onHover, bands })));
+      if (alt) charts.append(card('Höhe', lineChart(x, [{ y: alt, color: '#6d4c41', label: 'Höhe m', fill: true }], { xticks: xt, xfmt, onHover, bands, h: 110 })));
     }).catch(() => { charts.append(h('p', { class: 'muted small' }, 'Für diese Einheit liegen keine Verlaufsdaten vor.')); });
-    icu.api('/activity/' + encodeURIComponent(id) + '/intervals').then(iv => {
+    ivP.then(iv => {
+      if (!iv) return; let wn = 0; const hasW = (iv.icu_intervals || []).some(q => q.type === 'WORK');
       const list = (iv.icu_intervals || []).filter(q => q.type === 'WORK' || (iv.icu_intervals || []).length <= 40); if (list.length < 2) return;
       rc(ivBox, h('h2', null, 'Abschnitte und Intervalle'), h('div', { class: 'card scroll' }, h('table', null, h('thead', null, h('tr', null, ['Nr.', 'Art', 'Dauer', 'Distanz', 'Tempo', 'Ø Puls', 'Max. Puls'].map(q => h('th', null, q)))),
-        h('tbody', null, list.map((q, i) => h('tr', null, h('td', null, q.label || i + 1), h('td', null, q.type === 'WORK' ? 'Belastung' : q.type === 'RECOVERY' ? 'Pause' : q.type || ''), h('td', null, fmtT(q.moving_time || q.elapsed_time)), h('td', null, km(q.distance)), h('td', null, q.average_speed ? pace(q.average_speed) : ''), h('td', null, q.average_heartrate ? Math.round(q.average_heartrate) : ''), h('td', null, q.max_heartrate || '')))))));
+        h('tbody', null, list.map((q, i) => h('tr', null, h('td', null, hasW ? (q.type === 'WORK' ? ++wn : '') : i + 1, q.label ? h('span', { class: 'muted small' }, ' ' + q.label) : null), h('td', null, q.type === 'WORK' ? 'Belastung' : q.type === 'RECOVERY' ? 'Pause' : q.type || ''), h('td', null, fmtT(q.moving_time || q.elapsed_time)), h('td', null, km(q.distance)), h('td', null, q.average_speed ? pace(q.average_speed) : ''), h('td', null, q.average_heartrate ? Math.round(q.average_heartrate) : ''), h('td', null, q.max_heartrate || '')))))));
     }).catch(() => {});
   }).catch(T.catchView(el));
 };
