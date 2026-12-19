@@ -194,12 +194,14 @@ async function importWorkouts(file) {
 }
 
 /* ---------- Kalender ---------- */
-let calStart = addDays(monday(today()), -14);
-const WEEKS = 5;
+let calStart = addDays(monday(today()), -7);
+const WEEKS = 6;
+/* Planungshorizont: nächste 7 Tage fixiert, bis 14 Tage spezifisch, bis 28 Tage Grobplanung */
+function horizon(ws, t) { const we = addDays(ws, 6); if (we < t) return null; const d = daysBetween(t, ws); return d <= 0 ? ['fixiert', 'fix'] : d <= 7 ? [d <= 6 ? 'fixiert / spezifisch' : 'spezifisch', 'spez'] : d <= 13 ? ['spezifisch', 'spez'] : d <= 27 ? ['Grobplanung', 'grob'] : ['noch offen', 'offen']; }
 views.kalender = el => {
   const d = T.data, t = today(), end = addDays(calStart, WEEKS * 7 - 1);
   const grid = h('div', { class: 'cal' });
-  const go = n => { calStart = n == null ? addDays(monday(t), -14) : addDays(calStart, n * 7); T.render(); };
+  const go = n => { calStart = n == null ? addDays(monday(t), -7) : addDays(calStart, n * 7); T.render(); };
   const head = h('div', { class: 'spread', style: 'margin-bottom:10px' }, h('h1', { style: 'margin:0' }, 'Kalender'),
     h('div', { class: 'row' }, h('button', { class: 'ghost mini', onclick: () => go(-WEEKS + 1), 'aria-label': 'Früher' }, '‹ Früher'), h('button', { class: 'ghost mini', onclick: () => go(null) }, 'Heute'), h('button', { class: 'ghost mini', onclick: () => go(WEEKS - 1), 'aria-label': 'Später' }, 'Später ›'),
       (() => { const f = h('input', { type: 'file', accept: '.json,application/json', id: 'cal_imp' }); f.addEventListener('change', () => { if (f.files[0]) importWorkouts(f.files[0]); f.value = ''; });
@@ -214,7 +216,8 @@ views.kalender = el => {
       const planT = wp.filter(e => dOf(e) >= t).reduce((x, e) => x + (e.moving_time || 0), 0);
       const soll = d.wochen.find(x => x.ab === ws), wlE = [...wl].reverse().find(x => x.id <= we && x.id >= ws && x.ctl != null);
       const kw = (() => { const dt = T.parseD(ws); dt.setDate(dt.getDate() + 3); const j = new Date(dt.getFullYear(), 0, 4); return 1 + Math.round(((dt - j) / 864e5 - 3 + (j.getDay() + 6) % 7) / 7); })();
-      cells.push(h('div', { class: 'sum' }, h('b', null, 'KW ' + kw), h('div', { class: 'muted' }, fmtDs(ws).slice(3) + ' bis ' + fmtDs(we).slice(3)),
+      const hz = horizon(ws, t);
+      cells.push(h('div', { class: 'sum' }, h('b', null, 'KW ' + kw), hz ? h('span', { class: 'hz ' + hz[1] }, hz[0]) : null, h('div', { class: 'muted' }, fmtDs(ws).slice(3) + ' bis ' + fmtDs(we).slice(3)),
         tot ? h('div', null, dur(tot), runKm ? ' · ' + (runKm / 1000).toFixed(0) + ' km Lauf' : '') : null,
         load ? h('div', null, 'Load ' + Math.round(load)) : null,
         planT ? h('div', { class: 'muted' }, 'geplant ' + dur(planT)) : null,
@@ -246,7 +249,7 @@ views.kalender = el => {
     rc(grid, cells);
   };
   draw();
-  rc(el, head, grid, icu.ok() ? h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Ausgefüllt = absolviert, gestrichelt = geplant. Ein Klick öffnet die Einheit mit allen Angaben und Karte.') : T.noIcu());
+  rc(el, head, grid, icu.ok() ? h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Ausgefüllt = absolviert, gestrichelt = geplant. Ein Klick öffnet die Einheit mit allen Angaben und Karte. Planung: 4 Wochen voraus grob, bis 2 Wochen voraus spezifisch, die nächsten 7 Tage fixiert.') : T.noIcu());
   if (icu.ok()) Promise.all([icu.get('activities', calStart, end), icu.get('events', calStart, end), icu.get('wellness', calStart, end < t ? end : t).catch(() => [])])
     .then(([a, e, w]) => { if (grid.isConnected) draw(a.filter(x => x.type), e, w); }).catch(e => toast(e.message, 5000));
 };

@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.2.1';
+const VERSION = '2.3.0';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -785,6 +785,7 @@ views.einstellungen = el => {
       return h('section', { class: 'card', style: 'margin-top:16px' }, h('h2', { style: 'margin-top:0' }, 'Claude (Chat und Kartenanalyse)'),
         h('p', { class: 'small' }, 'Für den Chat auf der Startseite und die Routenanalyse braucht die App einen eigenen Claude API-Schlüssel aus der ', h('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener' }, 'Claude Console'), '. Die Nutzung wird dort nach Verbrauch abgerechnet, getrennt vom Claude-Abo. Der Schlüssel bleibt nur auf diesem Gerät.'),
         h('label', null, 'Claude API-Schlüssel', ck),
+        h('label', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink)' }, h('input', { type: 'checkbox', id: 'set_review', style: 'width:auto;min-height:24px', checked: LS.get('reviewAuto', true) !== false, onchange: e => LS.set('reviewAuto', e.target.checked) }), 'Absolvierte Einheiten automatisch prüfen (beim Öffnen der Startseite, höchstens einmal pro Tag und nur bei neuen Einheiten)'),
         h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => { LS.set('claudeKey', ck.value.trim()); toast('Schlüssel gespeichert'); } }, 'Speichern'), h('button', { class: 'ghost', onclick: () => { LS.del('claudeKey'); ck.value = ''; toast('Schlüssel entfernt'); } }, 'Schlüssel entfernen')));
     })(),
     h('section', { class: 'card', style: 'margin-top:16px' }, h('h2', { style: 'margin-top:0' }, 'Daten'),

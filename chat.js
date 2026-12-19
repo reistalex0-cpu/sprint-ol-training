@@ -24,6 +24,8 @@ Arbeitsweise:
 - Geplante Einheiten trägst du nur ein, wenn die Person das verlangt oder einem Vorschlag zugestimmt hat. Nenne danach kurz, was eingetragen wurde.
 - Beschreibungen von Einheiten konkret: Einlaufen, Hauptteil mit Wiederholungen, Dauer, Pausen, Zielbereich (Puls oder Tempo), Auslaufen.
 - Anlässe haben eine Stufe, die die Vorbereitung bestimmt: A = volles Tapering (höchstens 10 Tage: Umfang deutlich senken, Intensität kurz halten). B = reduziertes Tapering (rund 5 Tage, nur leicht entlasten). C und Training = fester Bestandteil im Plan ohne Tapering; sie zählen als Einheit der Woche (meist als Qualitätseinheit) und die Woche wird darum herum geplant.
+- Planungshorizont im Kalender (intervals.icu): Es wird immer 4 Wochen im Voraus geplant. Tage 15 bis 28: Grobplanung (pro Tag Art der Einheit, Dauer, Schwerpunkt, Titel beginnt mit «Grob: »). Tage 8 bis 14: spezifisch (vollständige Beschreibung mit Ablauf und Zielbereichen). Die nächsten 7 Tage sind fixiert: dort nichts verschieben oder ändern, ausser die Person verlangt es ausdrücklich oder es gibt einen klaren Grund (Krankheit, Schmerzen, deutliche Übermüdung); dann die Änderung vorschlagen und Zustimmung abwarten. Beim Nachführen der Planung zuerst den Kalender der nächsten 28 Tage lesen, Lücken füllen, Grobeinträge beim Übergang in die 2-Wochen-Zone ausarbeiten (update_workout) und keine Doppel anlegen.
+- Prüfung absolvierter Einheiten: Soll und Ist vergleichen (Dauer, Intensität, Puls, Load, ausgelassene oder zusätzliche Einheiten), Fitness und Form sowie Tagebuch (Wade, Knie, RPE) einbeziehen. Auffälliges kurz nennen und konkrete Plananpassungen vorschlagen. Nichts im Kalender ändern, bevor die Person zustimmt. Wenn alles im Plan liegt, das in zwei Sätzen sagen.
 - Bei Schmerzen oder gesundheitlichen Fragen: vorsichtig bleiben und auf ärztliche oder physiotherapeutische Abklärung hinweisen.
 - Die Sportart in intervals.icu heisst für Laufen «Run», Kraft «WeightTraining», Velo «Ride», Wandern/Schneeschuh «Hike», Langlauf «NordicSki», Notiz/Ruhetag «Note».`;
 
@@ -188,7 +190,8 @@ function repair() {
   keep();
 }
 
-const CHIPS = ['Wie war meine letzte Woche im Vergleich zum Plan?', 'Schlagen Sie mir die nächsten 7 Tage vor.', 'Wie steht meine Form für den nächsten Wettkampf?', 'Was zeigen meine OL-Auswertungen als grösste Schwäche?'];
+const PLAN_Q = 'Führen Sie die Planung nach: 4 Wochen im Voraus, die Tage 15 bis 28 grob, bis 2 Wochen spezifisch, die nächsten 7 Tage bleiben fixiert. Zeigen Sie mir zuerst den Vorschlag als Tabelle und tragen Sie erst nach meiner Zustimmung ein.';
+const CHIPS = ['Wie war meine letzte Woche im Vergleich zum Plan?', PLAN_Q, 'Wie steht meine Form für den nächsten Wettkampf?', 'Was zeigen meine OL-Auswertungen als grösste Schwäche?'];
 
 function mount(box) {
   const list = h('div', { class: 'msgs', role: 'log', 'aria-live': 'polite' });
@@ -207,9 +210,9 @@ function mount(box) {
     rc(chips, msgs.length || !hasKey() ? null : CHIPS.map(c => h('button', { type: 'button', class: 'ghost', onclick: () => { ta.value = c; go(); } }, c)));
   };
   const setRun = v => { running = v; send.textContent = v ? 'Stopp' : 'Senden'; ta.disabled = v; };
-  async function go() {
+  async function go(preset) {
     if (running) { abort && abort(); return; }
-    const q = ta.value.trim(); if (!q) return;
+    const q = (typeof preset === 'string' ? preset : ta.value).trim(); if (!q) return;
     if (!hasKey()) { toast('Zuerst den Claude API-Schlüssel eintragen.'); location.hash = 'einstellungen'; return; }
     repair(); msgs.push({ role: 'user', content: q }); keep(); ta.value = ''; ta.style.height = ''; rc(chips); bubble('user', q);
     let cur = null, acc = '';
@@ -228,10 +231,24 @@ function mount(box) {
   ta.addEventListener('input', grow);
   ta.addEventListener('keydown', e => { if (matchMedia('(max-width:900px)').matches) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
   rc(box,
-    h('header', null, h('b', null, 'Claude'), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Planung und Auswertung'),
+    h('header', null, h('b', null, 'Claude'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost mini', title: 'Absolvierte Einheiten gegen den Plan prüfen', onclick: () => review(false) }, 'Einheiten prüfen'), h('button', { type: 'button', class: 'ghost mini', title: 'Planung 4 Wochen voraus nachführen', onclick: () => { if (!running) go(PLAN_Q); } }, 'Planung nachführen'),
       h('button', { type: 'button', class: 'ghost mini', onclick: async () => { if (running) return; if (msgs.length && !await ask('Neue Unterhaltung?', 'Der bisherige Verlauf wird gelöscht.', 'Neu beginnen', 'Abbrechen')) return; msgs = []; keep(); paint(); } }, 'Neu'))),
     list, chips, h('form', { onsubmit: e => { e.preventDefault(); go(); } }, ta, send));
+  /* Regelmässige Prüfung: automatisch höchstens einmal pro Tag und nur, wenn seit der letzten Prüfung neue Einheiten absolviert wurden. */
+  async function review(auto) {
+    if (running) return;
+    if (!hasKey() || !icu.ok()) { if (!auto) toast('Für die Prüfung braucht es den Claude API-Schlüssel und intervals.icu (Einstellungen).', 5000); return; }
+    const st = LS.get('review', { tag: '', ids: [], seit: '' }), t = today();
+    if (auto && (LS.get('reviewAuto', true) === false || st.tag === t)) return;
+    let ac; try { ac = (await icu.get('activities', addDays(t, -14), t, true)).filter(a => a.type); } catch { return; }
+    const neu = ac.filter(a => !st.ids.includes(a.id));
+    if (auto) { LS.set('review', { ...st, tag: t }); if (!neu.length || !box.isConnected || running) return; }
+    const seit = st.seit && st.seit > addDays(t, -14) ? st.seit : addDays(t, -7);
+    await go('Regelmässige Prüfung: Prüfen Sie meine absolvierten Einheiten seit dem ' + fmtD(seit) + ' gegen die geplanten Einheiten und den Trainingsplan' + (neu.length ? ' (neu seit der letzten Prüfung: ' + neu.map(a => a.name || a.type).slice(0, 8).join(', ') + ')' : '') + '. Melden Sie, was auffällt, und schlagen Sie mögliche Plananpassungen vor. Ändern Sie nichts im Kalender, bevor ich zustimme.');
+    LS.set('review', { tag: t, ids: ac.map(a => a.id), seit: t });
+  }
   paint(); setRun(running);
+  setTimeout(() => review(true), 1500);
 }
 
 /* ---------- Routenanalyse (einzelne Anfrage mit Bild) ---------- */

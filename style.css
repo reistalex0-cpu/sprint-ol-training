@@ -68,6 +68,7 @@ tr.now td{background:color-mix(in srgb,var(--pri) 10%,transparent)}
 .date{flex:none;width:70px;font-weight:600;font-size:13px}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:0 7px;border-radius:99px;border:1px solid currentColor}
 .prioA{color:var(--race)}.prioB{color:var(--warn)}.prioC{color:var(--muted)}.prioTraining{color:var(--hike)}
+.hz{display:inline-block;font-size:10.5px;font-weight:600;padding:0 6px;border-radius:99px;border:1px solid currentColor;margin:2px 0}.hz.fix{color:var(--ok)}.hz.spez{color:var(--pri)}.hz.grob{color:var(--warn)}.hz.offen{color:var(--muted)}
 .taper{font-size:11px;color:var(--race);font-weight:500;margin-bottom:3px}.taper.red{color:var(--warn)}
 .ev.race.prioB{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--card));color:inherit}.ev.race.prioC,.ev.race.prioTraining{border-left-color:var(--hike);background:color-mix(in srgb,var(--hike) 9%,var(--card));color:inherit}
 .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
@@ -115,7 +116,7 @@ tr.now td{background:color-mix(in srgb,var(--pri) 10%,transparent)}
 .home{display:grid;gap:12px;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start}
 @media(max-width:1000px){.home{grid-template-columns:minmax(0,1fr)}}
 .chat{display:flex;flex-direction:column;height:min(74vh,760px);padding:0;overflow:hidden}
-.chat header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.chat header{flex-wrap:wrap;gap:6px;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
 .chat .msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:92%;padding:8px 12px;border-radius:10px;background:var(--bg)}
 .msg.user{align-self:flex-end;background:var(--pri);color:light-dark(#fff,#0c0f13);white-space:pre-wrap}
