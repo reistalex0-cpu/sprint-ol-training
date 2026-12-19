@@ -166,4 +166,15 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
   .hbar{grid-template-columns:minmax(0,6em) minmax(0,1fr) 6.5em}
   #toast{bottom:calc(72px + env(safe-area-inset-bottom))}
   dialog{max-height:92dvh;overflow-y:auto}
+  .list li{flex-wrap:wrap}
+  .list li>div{min-width:0;overflow-wrap:anywhere}
+  .list li>div[style*="flex:1"]{flex:1 1 60%}
+  .list li>.acts{flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center}
+  .list li>.acts button,.list li>.acts select{min-height:36px}
+  .list li>.acts{flex-wrap:nowrap}.list li>.acts select{flex:1 1 80px;min-width:0;width:auto!important}.list li>.acts button{flex:none}
+  .priotab,.priotab tbody,.priotab tr{display:block}
+  .priotab tr{padding:8px 0;border-bottom:1px solid var(--line)}.priotab tr:last-child{border-bottom:0}
+  .priotab td{display:inline;border:0;padding:0}
+  .priotab td:nth-child(2){font-weight:600;margin-left:6px}
+  .priotab td:nth-child(3){display:block;color:var(--muted);margin-top:2px}
 }
