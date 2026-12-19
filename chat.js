@@ -6,6 +6,11 @@ const T = window.TA;
 const { h, rc, icu, LS, toast, ask, md, today, addDays, fmtD } = T;
 const MODEL = 'claude-opus-5-5';
 const BETAS = ['server-side-fallback-2026-07-01'];
+/* Denkblöcke sind an Regeln und Verlauf gebunden. Ändern sich die Regeln oder die Portaldaten, sollen alte Blöcke still verworfen werden statt die Anfrage scheitern zu lassen. */
+const BIND_BETA = 'thinking-binding-controls-2026-08-01';
+const THINK = { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+const isThinkErr = e => e instanceof Anthropic.APIError && e.status === 400 && /thinking|signature|block_binding|prefix_mismatch/i.test(e.message || '');
+const noThink = list => list.map(m => Array.isArray(m.content) && m.role === 'assistant' ? { ...m, content: m.content.filter(b => b.type !== 'thinking' && b.type !== 'redacted_thinking') } : m).filter(m => !Array.isArray(m.content) || m.content.length);
 
 const hasKey = () => !!LS.get('claudeKey', '');
 const client = () => new Anthropic({ apiKey: LS.get('claudeKey', ''), dangerouslyAllowBrowser: true });
@@ -153,15 +158,25 @@ const keep = () => LS.set('chat', msgs);
 async function turn(ui) {
   const c = client();
   for (let round = 0; round < 12; round++) {
-    const stream = c.beta.messages.stream({
-      model: MODEL, max_tokens: 16000, betas: BETAS, fallbacks: 'default',
-      output_config: { effort: 'medium' },
-      system: [{ type: 'text', text: RULES, cache_control: { type: 'ephemeral' } }, { type: 'text', text: context() }],
-      tools: TOOLS, messages: msgs
-    });
-    abort = () => stream.abort();
-    stream.on('text', d => ui.text(d));
-    const m = await stream.finalMessage();
+    const ask1 = plain => {
+      const st = c.beta.messages.stream({
+        model: MODEL, max_tokens: 16000, betas: plain ? BETAS : [...BETAS, BIND_BETA], fallbacks: 'default',
+        output_config: { effort: 'medium' }, ...(plain ? {} : { thinking: THINK }),
+        system: [{ type: 'text', text: RULES, cache_control: { type: 'ephemeral' } }, { type: 'text', text: context() }],
+        tools: TOOLS, messages: msgs
+      });
+      abort = () => st.abort();
+      st.on('text', d => ui.text(d));
+      return st.finalMessage();
+    };
+    let m;
+    try { m = await ask1(false); }
+    catch (e) {
+      /* Sicherheitsnetz: alte Denkblöcke aus dem Verlauf entfernen und einmal ohne Zusatzoption wiederholen. */
+      if (!isThinkErr(e)) throw e;
+      msgs = noThink(msgs); keep(); ui.next();
+      m = await ask1(true);
+    }
     msgs.push({ role: 'assistant', content: m.content }); keep();
     if (m.stop_reason === 'refusal') { ui.note('Claude hat diese Anfrage abgelehnt. Bitte anders formulieren.'); msgs.pop(); keep(); return; }
     if (m.stop_reason === 'max_tokens') { ui.note('Die Antwort wurde wegen der Länge abgebrochen.'); if (m.content.some(b => b.type === 'tool_use')) { msgs.pop(); keep(); } return; }
