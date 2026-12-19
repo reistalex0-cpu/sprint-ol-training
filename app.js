@@ -4,8 +4,10 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.5.0';
+const VERSION = '2.5.1';
 const FILE = 'trainingsapp-daten.json';
+/* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
+if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('ta.' + k, JSON.stringify(v)); } catch {} },
