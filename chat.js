@@ -192,7 +192,7 @@ const CHIPS = ['Wie war meine letzte Woche im Vergleich zum Plan?', 'Schlagen Si
 
 function mount(box) {
   const list = h('div', { class: 'msgs', role: 'log', 'aria-live': 'polite' });
-  const ta = h('textarea', { placeholder: 'Frage oder Auftrag an Claude, z. B. «Planen Sie mir die nächste Woche»', 'aria-label': 'Nachricht an Claude', rows: 1 });
+  const ta = h('textarea', { placeholder: matchMedia('(max-width:900px)').matches ? 'Frage oder Auftrag an Claude' : 'Frage oder Auftrag an Claude, z. B. «Planen Sie mir die nächste Woche»', 'aria-label': 'Nachricht an Claude', rows: 1 });
   const send = h('button', { type: 'submit' }, 'Senden');
   const chips = h('div', { class: 'chips' });
   const bubble = (cls, node) => { const b = h('div', { class: 'msg ' + cls }, node); list.append(b); list.scrollTop = list.scrollHeight; return b; };
@@ -211,7 +211,7 @@ function mount(box) {
     if (running) { abort && abort(); return; }
     const q = ta.value.trim(); if (!q) return;
     if (!hasKey()) { toast('Zuerst den Claude API-Schlüssel eintragen.'); location.hash = 'einstellungen'; return; }
-    repair(); msgs.push({ role: 'user', content: q }); keep(); ta.value = ''; rc(chips); bubble('user', q);
+    repair(); msgs.push({ role: 'user', content: q }); keep(); ta.value = ''; ta.style.height = ''; rc(chips); bubble('user', q);
     let cur = null, acc = '';
     const fin = () => { if (cur && acc.trim()) rc(cur, md(acc)); else if (cur) cur.remove(); cur = null; acc = ''; };
     const ui = {
@@ -224,7 +224,9 @@ function mount(box) {
     catch (e) { fin(); repair(); if (!(e instanceof Anthropic.APIUserAbortError)) { console.error(e); bubble('tool', 'Fehler: ' + errText(e)); } else bubble('tool', 'Gestoppt.'); }
     wait.remove(); setRun(false); if (box.isConnected) ta.focus();
   }
-  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, innerHeight * .4) + 'px'; };
+  ta.addEventListener('input', grow);
+  ta.addEventListener('keydown', e => { if (matchMedia('(max-width:900px)').matches) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
   rc(box,
     h('header', null, h('b', null, 'Claude'), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Planung und Auswertung'),
       h('button', { type: 'button', class: 'ghost mini', onclick: async () => { if (running) return; if (msgs.length && !await ask('Neue Unterhaltung?', 'Der bisherige Verlauf wird gelöscht.', 'Neu beginnen', 'Abbrechen')) return; msgs = []; keep(); paint(); } }, 'Neu'))),

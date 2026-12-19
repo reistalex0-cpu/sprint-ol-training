@@ -150,7 +150,11 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
   .grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
   .kpis{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
   .kpi b{font-size:17px}
-  .chat{height:calc(100dvh - 150px - env(safe-area-inset-bottom));min-height:360px}
+  .chat{height:calc(100dvh - 150px - env(safe-area-inset-bottom));min-height:420px}
+  .chat form{flex-direction:column;gap:6px;padding:8px}
+  .chat textarea{min-height:96px;height:96px;max-height:40dvh;font-size:17px;line-height:1.4;padding:10px 12px}
+  .chat form button{min-height:44px;font-size:16px}
+  .msg{font-size:15.5px;max-width:100%}
   .map{height:320px}.map.tall{height:62dvh}
   .cal .sum{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:8px 6px}
   .cal .sum b{display:inline}
