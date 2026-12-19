@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprint OL Training</title>
+<meta name="description" content="Trainingsplanung und OL-Auswertung mit Speicherung auf dem eigenen Google Drive und Anbindung an intervals.icu.">
+<meta name="theme-color" content="#13242e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon.svg" alt="" width="32" height="32"><span>Sprint OL Training</span></div>
+  <div class="sync">
+    <span id="syncState" class="pill">Lokal</span>
+    <button id="btnGoogle" class="ghost" type="button">Mit Google verbinden</button>
+    <button id="btnSave" type="button">Speichern</button>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <a href="#heute">Heute</a>
+  <a href="#kalender">Kalender</a>
+  <a href="#ol">OL-Auswertung</a>
+  <a href="#plan">Plan</a>
+  <a href="#anlaesse">Anlässe</a>
+  <a href="#tagebuch">Tagebuch</a>
+  <a href="#aufgaben">Aufgaben</a>
+  <a href="#reise">Reise</a>
+  <a href="#profil">Profil</a>
+  <a href="#lawinen">Lawinen</a>
+  <a href="#einstellungen">Einstellungen</a>
+</nav>
+<main id="view" tabindex="-1"><p class="muted">App wird geladen …</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="app.js"></script>
+</body>
+</html>
