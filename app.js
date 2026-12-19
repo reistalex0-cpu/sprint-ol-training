@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -669,7 +669,7 @@ views.plan = el => {
 /* ---------- Anlaesse ---------- */
 /* Stufe des Anlasses bestimmt die Vorbereitung: A = Tapering, B = reduziertes Tapering, C und Training = fester Bestandteil im Plan. */
 const PRIO = {
-  A: { text: 'Tapering', tage: 14 },
+  A: { text: 'Tapering', tage: 10 },
   B: { text: 'reduziertes Tapering', tage: 5 },
   C: { text: 'fester Bestandteil im Plan, kein Tapering', tage: 0 },
   Training: { text: 'fester Bestandteil im Plan, kein Tapering', tage: 0 }
@@ -695,7 +695,7 @@ views.anlaesse = el => {
       h('button', { class: 'danger mini', onclick: async () => { if (await ask('Anlass löschen?', a.name + ' wird entfernt.', 'Löschen', 'Abbrechen')) { data.anlaesse = data.anlaesse.filter(x => x !== a); changed(); render(); } } }, 'Löschen')));
   rc(el, 
     h('div', { class: 'spread' }, h('h1', null, 'Anlässe'), h('button', { onclick: async () => { const v = await form('Neuer Anlass', ANL_F, { prio: 'C', von: t }); if (v && v.name) { data.anlaesse.push({ id: uid(), ...v, bis: v.bis || v.von }); changed(); render(); } } }, 'Anlass erfassen')),
-    h('div', { class: 'card', style: 'margin-bottom:12px' }, h('table', null, h('tbody', null, [['A', 'Saisonhöhepunkt', 'Tapering (' + PRIO.A.tage + ' Tage vor dem Anlass)'], ['B', 'Wichtiger Wettkampf', 'Reduziertes Tapering (' + PRIO.B.tage + ' Tage)'], ['C', 'Trainingswettkampf', 'Fester Bestandteil im Plan, kein Tapering'], ['Training', 'Fixes Training (Club, Kader, Kartentraining)', 'Fester Bestandteil im Plan, kein Tapering']].map(([p, was, regel]) => h('tr', null, h('td', null, h('span', { class: 'tag prio' + p }, p)), h('td', null, was), h('td', null, regel)))))),
+    h('div', { class: 'card', style: 'margin-bottom:12px' }, h('table', null, h('tbody', null, [['A', 'Saisonhöhepunkt', 'Tapering (höchstens ' + PRIO.A.tage + ' Tage vor dem Anlass)'], ['B', 'Wichtiger Wettkampf', 'Reduziertes Tapering (' + PRIO.B.tage + ' Tage)'], ['C', 'Trainingswettkampf', 'Fester Bestandteil im Plan, kein Tapering'], ['Training', 'Fixes Training (Club, Kader, Kartentraining)', 'Fester Bestandteil im Plan, kein Tapering']].map(([p, was, regel]) => h('tr', null, h('td', null, h('span', { class: 'tag prio' + p }, p)), h('td', null, was), h('td', null, regel)))))),
     h('div', { class: 'card' }, h('ul', { class: 'list' }, up.map(item))),
     past.length ? [h('h2', null, 'Vergangen'), h('div', { class: 'card' }, h('ul', { class: 'list' }, past.map(item)))] : null);
 };
