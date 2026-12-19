@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -592,7 +592,7 @@ views.olEdit = (el, id) => {
         h('div', { class: 'kpi' }, h('b', null, fmtT(c.tot)), h('span', null, 'Summe Teilstrecken')),
         h('div', { class: 'kpi' }, h('b', { style: 'color:var(--route)' }, fmtT(c.loss)), h('span', null, 'Zeitverlust (' + c.lossPct.toFixed(1) + ' %)')),
         h('div', { class: 'kpi' }, h('b', null, c.idx.toFixed(2)), h('span', null, 'Leistungsindex (1.00 = Bestzeit)'))),
-      h('div', { class: 'scroll' }, h('table', { class: 'legs' }, h('thead', null, h('tr', null, ['Posten', 'Eigene', 'Beste', 'Erwartet', 'Verlust (s)', 'Fehlerart', 'Notiz', ...(c.legs.some(p => p.gps) ? ['Gelaufen', 'Luftlinie', 'Umweg', 'Tempo', 'Puls'] : [])].map(x => h('th', null, x)))),
+      h('div', { class: 'scroll' }, h('table', { class: 'legs stack' }, h('thead', null, h('tr', null, ['Posten', 'Eigene', 'Beste', 'Erwartet', 'Verlust (s)', 'Fehlerart', 'Notiz', ...(c.legs.some(p => p.gps) ? ['Gelaufen', 'Luftlinie', 'Umweg', 'Tempo', 'Puls'] : [])].map(x => h('th', null, x)))),
         h('tbody', null, c.legs.map((p, i) => {
           const vIn = h('input', { type: 'number', min: 0, style: 'width:80px;min-height:36px', 'aria-label': 'Verlust Posten ' + (i + 1), placeholder: p.auto >= 1 ? String(Math.round(p.auto)) : '0' });
           vIn.value = r.posten[i].verlust ?? ''; vIn.addEventListener('change', () => { r.posten[i].verlust = vIn.value === '' ? null : Number(vIn.value); changed(); drawLegs(); });
@@ -667,13 +667,27 @@ views.plan = el => {
 };
 
 /* ---------- Anlaesse ---------- */
-const ANL_F = [{ k: 'name', l: 'Name', full: true }, { k: 'von', l: 'Von', t: 'date' }, { k: 'bis', l: 'Bis', t: 'date' }, { k: 'ort', l: 'Ort' }, { k: 'prio', l: 'Priorität', t: 'select', o: ['A', 'B', 'C'] }, { k: 'kategorie', l: 'Kategorie' }, { k: 'status', l: 'Anmeldung, Status' }, { k: 'link', l: 'Link (https://…)', full: true }, { k: 'notiz', l: 'Notiz', t: 'textarea', full: true, rows: 3 }];
+/* Stufe des Anlasses bestimmt die Vorbereitung: A = Tapering, B = reduziertes Tapering, C und Training = fester Bestandteil im Plan. */
+const PRIO = {
+  A: { text: 'Tapering', tage: 14 },
+  B: { text: 'reduziertes Tapering', tage: 5 },
+  C: { text: 'fester Bestandteil im Plan, kein Tapering', tage: 0 },
+  Training: { text: 'fester Bestandteil im Plan, kein Tapering', tage: 0 }
+};
+const prioInfo = p => PRIO[p] || PRIO.C;
+/* Tapering, das an einem Tag läuft: { anlass, reduziert, tageBis } oder null */
+function taperAt(day) {
+  let best = null;
+  for (const a of data.anlaesse) { const n = prioInfo(a.prio).tage; if (!n || day >= a.von) continue; const d = daysBetween(day, a.von); if (d <= n && (!best || (a.prio === 'A' && best.anlass.prio !== 'A') || (a.prio === best.anlass.prio && d < best.tageBis))) best = { anlass: a, reduziert: a.prio === 'B', tageBis: d }; }
+  return best;
+}
+const ANL_F = [{ k: 'name', l: 'Name', full: true }, { k: 'von', l: 'Von', t: 'date' }, { k: 'bis', l: 'Bis', t: 'date' }, { k: 'ort', l: 'Ort' }, { k: 'prio', l: 'Priorität', t: 'select', o: ['A', 'B', 'C', 'Training'] }, { k: 'kategorie', l: 'Kategorie' }, { k: 'status', l: 'Anmeldung, Status' }, { k: 'link', l: 'Link (https://…)', full: true }, { k: 'notiz', l: 'Notiz', t: 'textarea', full: true, rows: 3 }];
 views.anlaesse = el => {
   const t = today();
   const up = data.anlaesse.filter(a => (a.bis || a.von) >= t).sort((a, b) => a.von < b.von ? -1 : 1);
   const past = data.anlaesse.filter(a => (a.bis || a.von) < t).sort((a, b) => a.von < b.von ? 1 : -1);
   const item = a => h('li', null, h('span', { class: 'date' }, fmtDs(a.von)),
-    h('div', { style: 'flex:1' }, h('b', null, a.link && a.link.startsWith('https://') ? h('a', { href: a.link, target: '_blank', rel: 'noopener' }, a.name) : a.name), ' ', h('span', { class: 'tag prio' + a.prio }, a.prio),
+    h('div', { style: 'flex:1' }, h('b', null, a.link && a.link.startsWith('https://') ? h('a', { href: a.link, target: '_blank', rel: 'noopener' }, a.name) : a.name), ' ', h('span', { class: 'tag prio' + a.prio }, a.prio), ' ', h('span', { class: 'small muted' }, prioInfo(a.prio).text),
       h('div', { class: 'small muted' }, [a.bis && a.bis !== a.von ? 'bis ' + fmtDs(a.bis) : '', a.ort, a.kategorie, a.status].filter(Boolean).join(' · ')),
       a.notiz ? h('div', { class: 'small' }, a.notiz) : null),
     h('div', { class: 'row' }, a.von >= t ? h('span', { class: 'tag prioC' }, daysBetween(t, a.von) + ' T') : null,
@@ -681,7 +695,7 @@ views.anlaesse = el => {
       h('button', { class: 'danger mini', onclick: async () => { if (await ask('Anlass löschen?', a.name + ' wird entfernt.', 'Löschen', 'Abbrechen')) { data.anlaesse = data.anlaesse.filter(x => x !== a); changed(); render(); } } }, 'Löschen')));
   rc(el, 
     h('div', { class: 'spread' }, h('h1', null, 'Anlässe'), h('button', { onclick: async () => { const v = await form('Neuer Anlass', ANL_F, { prio: 'C', von: t }); if (v && v.name) { data.anlaesse.push({ id: uid(), ...v, bis: v.bis || v.von }); changed(); render(); } } }, 'Anlass erfassen')),
-    h('p', { class: 'muted' }, 'A = Saisonhöhepunkt, B = wichtig, C = Trainingswettkampf.'),
+    h('div', { class: 'card', style: 'margin-bottom:12px' }, h('table', null, h('tbody', null, [['A', 'Saisonhöhepunkt', 'Tapering (' + PRIO.A.tage + ' Tage vor dem Anlass)'], ['B', 'Wichtiger Wettkampf', 'Reduziertes Tapering (' + PRIO.B.tage + ' Tage)'], ['C', 'Trainingswettkampf', 'Fester Bestandteil im Plan, kein Tapering'], ['Training', 'Fixes Training (Club, Kader, Kartentraining)', 'Fester Bestandteil im Plan, kein Tapering']].map(([p, was, regel]) => h('tr', null, h('td', null, h('span', { class: 'tag prio' + p }, p)), h('td', null, was), h('td', null, regel)))))),
     h('div', { class: 'card' }, h('ul', { class: 'list' }, up.map(item))),
     past.length ? [h('h2', null, 'Vergangen'), h('div', { class: 'card' }, h('ul', { class: 'list' }, past.map(item)))] : null);
 };
@@ -780,6 +794,8 @@ views.einstellungen = el => {
       h('p', { class: 'small muted' }, 'Stand der Daten: ' + new Date(data.aktualisiert).toLocaleString('de-CH') + '. App-Version ' + VERSION + '.')));
 };
 
+views.mehr = el => rc(el, h('h1', null, 'Mehr'), h('div', { class: 'card' }, h('ul', { class: 'list morelist' }, [...document.querySelectorAll('#tabs a.more')].map(a => h('li', null, h('a', { href: a.getAttribute('href') }, a.textContent))))));
+
 /* ---------- Router ---------- */
 function render() {
   const hsh = (location.hash || '#heute').slice(1);
@@ -789,8 +805,10 @@ function render() {
   if (hsh.startsWith('akt-')) { name = 'aktivitaet'; arg = hsh.slice(4); }
   if (hsh.startsWith('plan-')) { name = 'einheit'; arg = hsh.slice(5); }
   if (!views[name]) name = 'heute';
+  const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'einstellungen', 'mehr'].includes(name);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + ({ olEdit: 'ol', aktivitaet: 'kalender', einheit: 'kalender' }[name] || name)) || a.removeAttribute('aria-current'));
   document.querySelectorAll('#tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
+  $('#tabs a.only-m').classList.toggle('on', moreTab);
   try { views[name](v, arg); } catch (e) { console.error(e); rc(v, h('div', { class: 'empty' }, 'Fehler in der Ansicht: ' + e.message)); }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
@@ -799,7 +817,7 @@ $('#btnSave').addEventListener('click', () => save('button'));
 addEventListener('beforeunload', e => { if (dirty && store.ready()) { save(); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && store.ready() && !dirty) load(); });
 
-window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, nextRaces, TEMPLATES, VERSION };
+window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, nextRaces, TEMPLATES, VERSION, PRIO, prioInfo, taperAt };
 
 /* Spaltentitel fuer die gestapelte Tabellenansicht auf schmalen Bildschirmen */
 function labelCells(root) {

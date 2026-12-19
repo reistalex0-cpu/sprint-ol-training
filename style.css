@@ -45,12 +45,6 @@ label>input,label>select,label>textarea{margin-top:3px}
 .app{margin-left:200px}
 .top{position:sticky;top:0;z-index:1000;display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:8px 16px;background:var(--card);border-bottom:1px solid var(--line)}
 main{max-width:1400px;margin:0 auto;padding:16px 16px 90px;outline:none}
-@media(max-width:900px){
-  .side{inset:auto 0 0 0;width:auto;flex-direction:row;padding:4px;overflow-x:auto;overflow-y:hidden}
-  .side .brand{display:none}
-  .side a{flex:none;flex-direction:column;gap:2px;font-size:10.5px;padding:6px 8px;min-width:62px}
-  .app{margin-left:0}
-}
 .pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:500;background:var(--line)}
 .pill.ok{background:var(--ok);color:light-dark(#fff,#0c0f13)}.pill.warn{background:var(--warn);color:light-dark(#fff,#0c0f13)}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
@@ -73,7 +67,9 @@ tr.now td{background:color-mix(in srgb,var(--pri) 10%,transparent)}
 .list li:last-child{border-bottom:0}
 .date{flex:none;width:70px;font-weight:600;font-size:13px}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:0 7px;border-radius:99px;border:1px solid currentColor}
-.prioA{color:var(--race)}.prioB{color:var(--warn)}.prioC{color:var(--muted)}
+.prioA{color:var(--race)}.prioB{color:var(--warn)}.prioC{color:var(--muted)}.prioTraining{color:var(--hike)}
+.taper{font-size:11px;color:var(--race);font-weight:500;margin-bottom:3px}.taper.red{color:var(--warn)}
+.ev.race.prioB{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--card));color:inherit}.ev.race.prioC,.ev.race.prioTraining{border-left-color:var(--hike);background:color-mix(in srgb,var(--hike) 9%,var(--card));color:inherit}
 .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--pri)}
 .bar.soll>i{background:var(--atl)}
@@ -137,3 +133,28 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 .empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}}
+.only-m{display:none!important}
+.morelist a{display:block;flex:1;padding:6px 0;font-size:16px;text-decoration:none;color:var(--ink)}
+@media(max-width:900px){
+  .side{inset:auto 0 0 0;width:auto;flex-direction:row;justify-content:space-around;padding:4px 4px calc(4px + env(safe-area-inset-bottom));overflow:hidden}
+  .side .brand,.side a.more{display:none}
+  .side a.only-m{display:flex!important}
+  .side a.only-m.on{background:var(--pri);color:#fff}
+  .side a{flex:1 1 0;flex-direction:column;justify-content:center;gap:2px;font-size:10.5px;padding:6px 2px;text-align:center;white-space:nowrap}
+  .app{margin-left:0}
+  .top{padding:6px 10px;gap:6px}
+  .top .pill{flex:0 1 auto;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .top button{flex:none;min-height:34px;padding:0 10px;font-size:13px;white-space:nowrap}
+  main{padding:12px 10px calc(96px + env(safe-area-inset-bottom))}
+  input,select,textarea{font-size:16px}
+  .grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+  .kpi b{font-size:17px}
+  .chat{height:calc(100dvh - 150px - env(safe-area-inset-bottom));min-height:360px}
+  .map{height:320px}.map.tall{height:62dvh}
+  .cal .sum{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:8px 6px}
+  .cal .sum b{display:inline}
+  .hbar{grid-template-columns:minmax(0,6em) minmax(0,1fr) 6.5em}
+  #toast{bottom:calc(72px + env(safe-area-inset-bottom))}
+  dialog{max-height:92dvh;overflow-y:auto}
+}

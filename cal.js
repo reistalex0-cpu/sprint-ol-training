@@ -78,7 +78,8 @@ function trackMap(box, pts) {
   L.circleMarker(pts[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#2e7d32', fillOpacity: 1 }).addTo(map).bindTooltip('Start');
   L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#c62828', fillOpacity: 1 }).addTo(map).bindTooltip('Ende');
   map.fitBounds(line.getBounds(), { padding: [20, 20] });
-  map.on('click', () => map.scrollWheelZoom.enable());
+  if (L.Browser.mobile) { map.dragging.disable(); box.title = 'Antippen, um die Karte zu bewegen'; }
+  map.on('click', () => { map.scrollWheelZoom.enable(); map.dragging.enable(); });
   setTimeout(() => map.invalidateSize(), 50);
   return map;
 }
@@ -134,7 +135,8 @@ views.heute = el => {
   const ph = T.curPhase(), wk = T.curWeek();
   const kp = h('div', { class: 'kpis' },
     race ? kpi(Math.max(0, daysBetween(t, race.von)) + ' T', 'bis ' + race.name) : null,
-    ph ? kpi(ph.name, 'Phase bis ' + fmtDs(ph.bis)) : null);
+    ph ? kpi(ph.name, 'Phase bis ' + fmtDs(ph.bis)) : null,
+    (tp0 => tp0 ? kpi(tp0.reduziert ? 'Tapering reduziert' : 'Tapering', 'für ' + tp0.anlass.name, tp0.reduziert ? 'var(--warn)' : 'var(--race)') : null)(T.taperAt(t)));
   const fit = h('div', { class: 'kpis', style: 'margin-top:8px' });
   const weekBox = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Diese Woche'), h('p', { class: 'muted small' }, wk ? 'Soll: ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total. ' + (wk.bemerkung || '') : 'Kein Wochenziel erfasst.'));
   const dayBox = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Nächste Einheiten'));
@@ -143,7 +145,7 @@ views.heute = el => {
     tasks.length ? h('ul', { class: 'list' }, tasks.map(a => h('li', null, h('div', { style: 'flex:1' }, a.text, a.faellig ? h('div', { class: 'small', style: a.faellig < t ? 'color:var(--bad)' : 'color:var(--muted)' }, 'fällig ' + fmtD(a.faellig)) : null)))) : h('p', { class: 'muted small' }, 'Keine offenen Aufgaben.'));
   const races = T.nextRaces(4);
   const raceBox = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, 'Anlässe'), h('a', { href: '#anlaesse', class: 'small' }, 'Alle')),
-    h('ul', { class: 'list' }, races.map(a => h('li', null, h('span', { class: 'date' }, fmtDs(a.von)), h('div', { style: 'flex:1' }, a.name, ' ', h('span', { class: 'tag prio' + a.prio }, a.prio)), h('span', { class: 'small muted' }, daysBetween(t, a.von) > 0 ? daysBetween(t, a.von) + ' T' : 'jetzt')))));
+    h('ul', { class: 'list' }, races.map(a => h('li', null, h('span', { class: 'date' }, fmtDs(a.von)), h('div', { style: 'flex:1' }, a.name, ' ', h('span', { class: 'tag prio' + a.prio }, a.prio), h('div', { class: 'small muted' }, T.prioInfo(a.prio).text)), h('span', { class: 'small muted' }, daysBetween(t, a.von) > 0 ? daysBetween(t, a.von) + ' T' : 'jetzt')))));
   rc(el, h('div', { class: 'home' }, chatBox, h('div', { style: 'display:grid;gap:12px' }, h('div', null, kp, fit), weekBox, dayBox, raceBox, taskBox)));
 
   if (!icu.ok()) { dayBox.append(T.noIcu()); return; }
@@ -191,7 +193,8 @@ views.kalender = el => {
         wlE ? h('div', { style: 'margin-top:3px' }, h('span', { style: 'color:var(--ctl)' }, 'Fit ' + num(wlE.ctl)), ' ', h('span', { style: 'color:' + (formColor(wlE.ctl - wlE.atl) || 'var(--form)') }, 'Form ' + num(wlE.ctl - wlE.atl))) : null));
       for (let i = 0; i < 7; i++) {
         const day = addDays(ws, i), items = [];
-        d.anlaesse.filter(a => day >= a.von && day <= (a.bis || a.von)).forEach(a => items.push(h('a', { class: 'ev race', href: '#anlaesse' }, h('b', null, a.name), 'Anlass ' + a.prio + (a.ort ? ' · ' + a.ort : ''))));
+        d.anlaesse.filter(a => day >= a.von && day <= (a.bis || a.von)).forEach(a => items.push(h('a', { class: 'ev race prio' + a.prio, href: '#anlaesse' }, h('b', null, a.name), (a.prio === 'Training' ? 'Training' : 'Anlass ' + a.prio) + (a.ort ? ' · ' + a.ort : ''))));
+        const tp = T.taperAt(day); if (tp) items.unshift(h('div', { class: 'taper' + (tp.reduziert ? ' red' : ''), title: tp.anlass.name }, (tp.reduziert ? 'Tapering reduziert' : 'Tapering') + ' · noch ' + tp.tageBis + ' T'));
         ac.filter(a => dOf(a) === day).forEach(a => {
           const c = sportColor(a.type);
           const box = h('a', { class: 'ev done', href: '#akt-' + a.id, style: `--c:${c};border-left-color:${c}` }, h('b', null, a.name || sportName(a.type)),
@@ -206,7 +209,7 @@ views.kalender = el => {
             [e.category === 'NOTE' ? 'Notiz' : isRaceEv(e) ? 'Wettkampf' : sportName(e.type), dur(e.moving_time), e.icu_training_load ? 'Load ' + e.icu_training_load : ''].filter(Boolean).join(' · '),
             txt ? h('div', { class: 'muted' }, txt.length > 110 ? txt.slice(0, 110) + ' …' : txt) : null));
         });
-        cells.push(h('div', { class: (day === t ? 'today ' : '') + (day < t ? 'past ' : '') + (items.length ? '' : 'empty-day') },
+        cells.push(h('div', { class: (day === t ? 'today ' : '') + (day < t ? 'past ' : '') + (items.some(x => !x.classList.contains('taper')) ? '' : 'empty-day') },
           h('div', { class: 'dnum' }, h('span', null, fmtDs(day)), h('button', { type: 'button', title: 'Einheit planen', 'aria-label': 'Einheit planen am ' + fmtD(day), onclick: () => T.planWorkout(day) }, '+')), items));
       }
     }
