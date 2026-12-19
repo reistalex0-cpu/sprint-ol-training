@@ -165,6 +165,34 @@ views.heute = el => {
   }).catch(e => dayBox.append(h('p', { class: 'muted small' }, 'intervals.icu: ' + e.message)));
 };
 
+/* ---------- Import vorbereiteter Einheiten (JSON) nach intervals.icu ---------- */
+async function importWorkouts(file) {
+  if (!icu.ok()) { toast('Zuerst intervals.icu in den Einstellungen verbinden.'); location.hash = 'einstellungen'; return; }
+  let j;
+  try {
+    let blob = file;
+    if (!blob && T.store.ready()) blob = await T.store.getFile('import', 'einheiten.json');
+    if (!blob) return null;
+    j = JSON.parse(await blob.text());
+  } catch (e) { toast('Importdatei nicht lesbar: ' + e.message, 6000); return; }
+  const SP = ['Run', 'WeightTraining', 'Ride', 'Hike', 'NordicSki', 'Note'];
+  const list = (j.einheiten || []).filter(w => /^\d{4}-\d{2}-\d{2}$/.test(w.datum || '') && w.name && SP.includes(w.sport)).sort((a, b) => a.datum < b.datum ? -1 : 1);
+  if (j.typ !== 'trainingsportal-einheiten' || !list.length) { toast('Die Datei enthält keine Einheiten für das Trainingsportal.', 6000); return; }
+  let have;
+  try { have = await icu.get('events', list[0].datum, list[list.length - 1].datum, true); } catch (e) { toast(e.message, 6000); return; }
+  const key = (d, n) => d + '|' + String(n).trim().toLowerCase(), seen = new Set(have.map(e => key(dOf(e), e.name)));
+  const todo = list.filter(w => !seen.has(key(w.datum, w.name)));
+  if (!todo.length) { toast('Alle ' + list.length + ' Einheiten stehen bereits in intervals.icu.', 5000); return 0; }
+  if (!await ask('Einheiten übertragen?', todo.length + ' geplante Einheiten vom ' + fmtDs(todo[0].datum) + ' bis ' + fmtDs(todo[todo.length - 1].datum) + ' werden in intervals.icu eingetragen' + (list.length > todo.length ? ' (' + (list.length - todo.length) + ' sind schon vorhanden und werden übersprungen)' : '') + '.', 'Übertragen', 'Abbrechen')) return;
+  let ok = 0, err = '';
+  for (const w of todo) {
+    const b = { start_date_local: w.datum + 'T00:00:00', name: w.name, description: w.beschreibung || '' };
+    if (w.sport === 'Note') b.category = 'NOTE'; else { b.category = 'WORKOUT'; b.type = w.sport; if (w.minuten) b.moving_time = w.minuten * 60; }
+    try { await icu.req('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); ok++; toast('Übertrage … ' + ok + ' von ' + todo.length, 4000); } catch (e) { err = e.message; break; }
+  }
+  icu.clear(); toast(err ? ok + ' übertragen, dann Fehler: ' + err : ok + ' Einheiten in intervals.icu eingetragen', 7000); T.render(); return ok;
+}
+
 /* ---------- Kalender ---------- */
 let calStart = addDays(monday(today()), -14);
 const WEEKS = 5;
@@ -174,6 +202,8 @@ views.kalender = el => {
   const go = n => { calStart = n == null ? addDays(monday(t), -14) : addDays(calStart, n * 7); T.render(); };
   const head = h('div', { class: 'spread', style: 'margin-bottom:10px' }, h('h1', { style: 'margin:0' }, 'Kalender'),
     h('div', { class: 'row' }, h('button', { class: 'ghost mini', onclick: () => go(-WEEKS + 1), 'aria-label': 'Früher' }, '‹ Früher'), h('button', { class: 'ghost mini', onclick: () => go(null) }, 'Heute'), h('button', { class: 'ghost mini', onclick: () => go(WEEKS - 1), 'aria-label': 'Später' }, 'Später ›'),
+      (() => { const f = h('input', { type: 'file', accept: '.json,application/json', id: 'cal_imp' }); f.addEventListener('change', () => { if (f.files[0]) importWorkouts(f.files[0]); f.value = ''; });
+        return h('button', { class: 'ghost mini', title: 'Vorbereitete Einheiten (Datei import/einheiten.json im Speicherordner oder eigene Datei) nach intervals.icu übertragen', onclick: async () => { const r = await importWorkouts(); if (r === null) f.click(); } }, 'Importieren', h('span', { style: 'position:absolute;left:-9999px' }, f)); })(),
       h('button', { class: 'mini', onclick: () => T.planWorkout(t) }, 'Einheit planen')));
   const draw = (ac = [], ev = [], wl = []) => {
     const cells = [h('div', { class: 'hd' }, 'Woche'), ...['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => h('div', { class: 'hd' }, x))];
