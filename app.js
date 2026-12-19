@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.4.4';
+const VERSION = '2.4.5';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -750,7 +750,9 @@ views.anlaesse = el => {
 };
 
 /* ---------- Tagebuch ---------- */
-const TB_F = [{ k: 'datum', l: 'Datum', t: 'date' }, { k: 'einheit', l: 'Einheit' }, { k: 'dauer', l: 'Dauer (min)', t: 'number', min: 0 }, { k: 'rpe', l: 'Anstrengung RPE (1 bis 10)', t: 'number', min: 1, max: 10 }, { k: 'wade', l: 'Wade (0 bis 10)', t: 'number', min: 0, max: 10 }, { k: 'knie', l: 'Knie (0 bis 10)', t: 'number', min: 0, max: 10 }, { k: 'schlaf', l: 'Schlaf (h)', t: 'number', step: '0.5', min: 0 }, { k: 'letzteSauber', l: 'Letzte Wiederholung sauber', t: 'checkbox' }, { k: 'notiz', l: 'Notiz', t: 'textarea', full: true, rows: 3 }];
+/* Schmerzen ersetzt die früheren Felder Wade und Knie; alte Einträge zeigen den höheren der beiden Werte. */
+const pain = x => x.schmerzen ?? (x.wade != null || x.knie != null ? Math.max(x.wade ?? 0, x.knie ?? 0) : null);
+const TB_F = [{ k: 'datum', l: 'Datum', t: 'date' }, { k: 'einheit', l: 'Einheit' }, { k: 'dauer', l: 'Dauer (min)', t: 'number', min: 0 }, { k: 'rpe', l: 'Anstrengung RPE (1 bis 10)', t: 'number', min: 1, max: 10 }, { k: 'schmerzen', l: 'Schmerzen (0 bis 10)', t: 'number', min: 0, max: 10 }, { k: 'schlaf', l: 'Schlaf (h)', t: 'number', step: '0.5', min: 0 }, { k: 'letzteSauber', l: 'Letzte Wiederholung sauber', t: 'checkbox' }, { k: 'notiz', l: 'Notiz', t: 'textarea', full: true, rows: 3 }];
 views.tagebuch = el => {
   const list = [...data.tagebuch].sort((a, b) => a.datum < b.datum ? 1 : -1);
   const last = [...list].slice(0, 30).reverse();
@@ -762,12 +764,12 @@ views.tagebuch = el => {
   }).catch(() => {});
   rc(el, 
     h('div', { class: 'spread' }, h('h1', null, 'Tagebuch'), h('button', { onclick: () => add() }, 'Eintrag erfassen')),
-    h('p', { class: 'muted' }, 'Nach jeder Einheit: RPE, Gefühl in Wade und Knie (0 = beschwerdefrei), ob die letzte Wiederholung sauber lief.'),
+    h('p', { class: 'muted' }, 'Nach jeder Einheit: RPE, Schmerzen (0 = beschwerdefrei, Ort in der Notiz), ob die letzte Wiederholung sauber lief.'),
     fromIcu,
-    last.length > 2 ? h('div', { class: 'card', style: 'margin:12px 0' }, h('b', null, 'Wade (magenta) und Knie (braun), letzte Einträge'), sparkline([last.map(x => x.wade ?? 0), last.map(x => x.knie ?? 0)], ['var(--route)', 'var(--contour)'], 100)) : null,
-    list.length ? h('div', { class: 'card scroll' }, h('table', { class: 'stack' }, h('thead', null, h('tr', null, ['Datum', 'Einheit', 'Dauer', 'RPE', 'Wade', 'Knie', 'Schlaf', 'Notiz', ''].map(x => h('th', null, x)))),
-      h('tbody', null, list.map(x => h('tr', null, h('td', null, fmtDs(x.datum)), h('td', null, x.einheit), h('td', null, x.dauer ? x.dauer + ' min' : ''), h('td', null, x.rpe ?? ''), h('td', { style: x.wade >= 3 ? 'color:var(--route);font-weight:700' : null }, x.wade ?? ''), h('td', { style: x.knie >= 3 ? 'color:var(--route);font-weight:700' : null }, x.knie ?? ''), h('td', null, x.schlaf ?? ''), h('td', null, (x.letzteSauber === false ? 'Letzte Wdh. nicht sauber. ' : '') + (x.notiz || '')),
-        h('td', null, h('div', { class: 'row' }, h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Eintrag', TB_F, x); if (v) { Object.assign(x, v); changed(); render(); } } }, 'Ändern'), h('button', { class: 'danger mini', onclick: async () => { if (await ask('Eintrag löschen?', fmtD(x.datum), 'Löschen', 'Abbrechen')) { data.tagebuch = data.tagebuch.filter(y => y !== x); changed(); render(); } } }, 'Löschen')))))))) : h('div', { class: 'empty' }, 'Noch keine Einträge.'));
+    last.length > 2 ? h('div', { class: 'card', style: 'margin:12px 0' }, h('b', null, 'Schmerzen, letzte Einträge'), sparkline([last.map(x => pain(x) ?? 0)], ['var(--route)'], 100)) : null,
+    list.length ? h('div', { class: 'card scroll' }, h('table', { class: 'stack' }, h('thead', null, h('tr', null, ['Datum', 'Einheit', 'Dauer', 'RPE', 'Schmerzen', 'Schlaf', 'Notiz', ''].map(x => h('th', null, x)))),
+      h('tbody', null, list.map(x => h('tr', null, h('td', null, fmtDs(x.datum)), h('td', null, x.einheit), h('td', null, x.dauer ? x.dauer + ' min' : ''), h('td', null, x.rpe ?? ''), h('td', { style: pain(x) >= 3 ? 'color:var(--route);font-weight:700' : null }, pain(x) ?? ''), h('td', null, x.schlaf ?? ''), h('td', null, (x.letzteSauber === false ? 'Letzte Wdh. nicht sauber. ' : '') + (x.notiz || '')),
+        h('td', null, h('div', { class: 'row' }, h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Eintrag', TB_F, { ...x, schmerzen: pain(x) }); if (v) { Object.assign(x, v); delete x.wade; delete x.knie; changed(); render(); } } }, 'Ändern'), h('button', { class: 'danger mini', onclick: async () => { if (await ask('Eintrag löschen?', fmtD(x.datum), 'Löschen', 'Abbrechen')) { data.tagebuch = data.tagebuch.filter(y => y !== x); changed(); render(); } } }, 'Löschen')))))))) : h('div', { class: 'empty' }, 'Noch keine Einträge.'));
 };
 
 /* ---------- Aufgaben ---------- */

@@ -30,7 +30,7 @@ Arbeitsweise:
 - Beschreibungen von Einheiten konkret: Einlaufen, Hauptteil mit Wiederholungen, Dauer, Pausen, Zielbereich (Puls oder Tempo), Auslaufen. Immer als Aufzählung schreiben, kein Fliesstext: ein Schritt pro Zeile, jede Zeile beginnt mit «- ». Blöcke bei Bedarf mit einer Titelzeile in Grossbuchstaben trennen (z. B. EINLAUFEN, HAUPTTEIL, AUSLAUFEN).
 - Anlässe haben eine Stufe, die die Vorbereitung bestimmt: A = volles Tapering (höchstens 10 Tage: Umfang deutlich senken, Intensität kurz halten). B = reduziertes Tapering (rund 5 Tage, nur leicht entlasten). C und Training = fester Bestandteil im Plan ohne Tapering; sie zählen als Einheit der Woche (meist als Qualitätseinheit) und die Woche wird darum herum geplant.
 - Planungshorizont im Kalender (intervals.icu): Es wird immer 4 Wochen im Voraus geplant. Tage 15 bis 28: Grobplanung (pro Tag Art der Einheit, Dauer, Schwerpunkt, Titel beginnt mit «Grob: »). Tage 8 bis 14: spezifisch (vollständige Beschreibung mit Ablauf und Zielbereichen). Die nächsten 7 Tage sind fixiert: dort nichts verschieben oder ändern, ausser die Person verlangt es ausdrücklich oder es gibt einen klaren Grund (Krankheit, Schmerzen, deutliche Übermüdung); dann die Änderung vorschlagen und Zustimmung abwarten. Beim Nachführen der Planung zuerst den Kalender der nächsten 28 Tage lesen, Lücken füllen, Grobeinträge beim Übergang in die 2-Wochen-Zone ausarbeiten (update_workout) und keine Doppel anlegen.
-- Prüfung absolvierter Einheiten: Soll und Ist vergleichen (Dauer, Intensität, Puls, Load, ausgelassene oder zusätzliche Einheiten), Fitness und Form sowie Tagebuch (Wade, Knie, RPE) einbeziehen. Auffälliges kurz nennen und konkrete Plananpassungen vorschlagen. Nichts im Kalender ändern, bevor die Person zustimmt. Wenn alles im Plan liegt, das in zwei Sätzen sagen.
+- Prüfung absolvierter Einheiten: Soll und Ist vergleichen (Dauer, Intensität, Puls, Load, ausgelassene oder zusätzliche Einheiten), Fitness und Form sowie Tagebuch (Schmerzen, RPE) einbeziehen. Auffälliges kurz nennen und konkrete Plananpassungen vorschlagen. Nichts im Kalender ändern, bevor die Person zustimmt. Wenn alles im Plan liegt, das in zwei Sätzen sagen.
 - Bei Schmerzen oder gesundheitlichen Fragen: vorsichtig bleiben und auf ärztliche oder physiotherapeutische Abklärung hinweisen.
 - Die Sportart in intervals.icu heisst für Laufen «Run», Kraft «WeightTraining», Velo «Ride», Wandern/Schneeschuh «Hike», Langlauf «NordicSki», Notiz/Ruhetag «Note».`;
 
@@ -61,7 +61,7 @@ const TOOLS = [
   { name: 'delete_workout', description: 'Löscht eine geplante Einheit in intervals.icu. Die Person muss das im Portal bestätigen.', input_schema: S({ id: str('ID der geplanten Einheit.'), name: str('Titel zur Anzeige in der Rückfrage.') }, ['id', 'name']) },
   { name: 'add_task', description: 'Legt eine Aufgabe oder Frist im Trainingsportal an.', input_schema: S({ text: str('Aufgabe.'), faellig: dat('Fälligkeit, optional.') }, ['text']) },
   { name: 'set_week_target', description: 'Setzt das Wochenziel (Soll-Stunden) im Trainingsplan des Portals.', input_schema: S({ montag: dat('Montag der Woche.'), lauf_h: { type: 'number' }, total_h: { type: 'number' }, bemerkung: str('Bemerkung.') }, ['montag']) },
-  { name: 'add_diary_entry', description: 'Erfasst einen Tagebucheintrag im Portal.', input_schema: S({ datum: dat('Tag.'), einheit: str('Einheit.'), dauer: { type: 'integer', description: 'Minuten.' }, rpe: { type: 'integer', description: '1 bis 10.' }, notiz: str('Notiz.') }, ['datum', 'einheit']) }
+  { name: 'add_diary_entry', description: 'Erfasst einen Tagebucheintrag im Portal.', input_schema: S({ datum: dat('Tag.'), einheit: str('Einheit.'), dauer: { type: 'integer', description: 'Minuten.' }, rpe: { type: 'integer', description: '1 bis 10.' }, schmerzen: { type: 'integer', description: 'Schmerzen 0 bis 10, 0 = beschwerdefrei.' }, notiz: str('Notiz, bei Schmerzen mit Ort.') }, ['datum', 'einheit']) }
 ].map(t => ({ ...t, eager_input_streaming: true }));
 const LABEL = { get_calendar: 'Kalender gelesen', get_activity: 'Einheit gelesen', get_fitness: 'Fitness gelesen', get_portal_data: 'Portal-Daten gelesen', plan_workout: 'Einheit eingetragen', update_workout: 'Einheit geändert', delete_workout: 'Einheit gelöscht', add_task: 'Aufgabe angelegt', set_week_target: 'Wochenziel gesetzt', add_diary_entry: 'Tagebucheintrag erfasst' };
 
@@ -135,7 +135,7 @@ async function run(name, a) {
       if (!w) { w = { ab: mo, phase: T.curPhase(mo)?.name || '', lauf: null, total: null, bemerkung: '' }; d.wochen.push(w); d.wochen.sort((p, q) => p.ab < q.ab ? -1 : 1); }
       if (a.lauf_h != null) w.lauf = a.lauf_h; if (a.total_h != null) w.total = a.total_h; if (a.bemerkung != null) w.bemerkung = a.bemerkung; T.changed(); return { ok: true, woche: w };
     }
-    case 'add_diary_entry': d.tagebuch.push({ id: T.uid(), datum: a.datum, einheit: a.einheit, dauer: a.dauer ?? null, rpe: a.rpe ?? null, notiz: a.notiz || '', letzteSauber: true }); T.changed(); return { ok: true };
+    case 'add_diary_entry': d.tagebuch.push({ id: T.uid(), datum: a.datum, einheit: a.einheit, dauer: a.dauer ?? null, rpe: a.rpe ?? null, schmerzen: a.schmerzen ?? null, notiz: a.notiz || '', letzteSauber: true }); T.changed(); return { ok: true };
   }
   throw new Error('Unbekanntes Werkzeug');
 }
