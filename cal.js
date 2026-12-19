@@ -256,10 +256,10 @@ views.kalender = el => {
         });
         ev.filter(e => dOf(e) === day && !e.paired_activity_id).forEach(e => {
           const c = isRaceEv(e) ? 'var(--race)' : e.category === 'NOTE' ? 'var(--note)' : sportColor(e.type);
-          const txt = (e.description || '').replace(/\s+/g, ' ').trim();
+          const its = T.stepItems(e.description).filter(x => x.t !== 'h');
           items.push(h('a', { class: 'ev plan' + (isRaceEv(e) ? ' race' : ''), href: '#plan-' + e.id, style: 'border-left-color:' + c }, h('b', null, e.name || sportName(e.type)),
             [e.category === 'NOTE' ? 'Notiz' : isRaceEv(e) ? 'Wettkampf' : sportName(e.type), dur(e.moving_time), e.icu_training_load ? 'Load ' + e.icu_training_load : ''].filter(Boolean).join(' · '),
-            txt ? h('div', { class: 'muted' }, txt.length > 110 ? txt.slice(0, 110) + ' …' : txt) : null));
+            its.length ? h('ul', { class: 'evsteps muted' }, its.slice(0, 3).map(x => h('li', null, x.x.length > 60 ? x.x.slice(0, 60) + ' …' : x.x)), its.length > 3 ? h('li', { class: 'more' }, '+ ' + (its.length - 3) + ' weitere') : null) : null));
         });
         cells.push(h('div', { class: (day === t ? 'today ' : '') + (day < t ? 'past ' : '') + (items.some(x => !x.classList.contains('taper')) || day === t ? '' : 'empty-day') + (isMob() && day < t && calStart === calHome() ? ' before-today' : '') },
           h('div', { class: 'dnum' }, h('span', null, fmtDs(day)), h('button', { type: 'button', title: 'Einheit planen', 'aria-label': 'Einheit planen am ' + fmtD(day), onclick: () => T.planWorkout(day) }, '+')), items));
@@ -293,7 +293,7 @@ views.einheit = (el, id) => {
           h('button', { class: 'danger', onclick: async () => { if (!await ask('Einheit löschen?', '«' + (e.name || '') + '» vom ' + fmtD(day) + ' wird in intervals.icu gelöscht.', 'Löschen', 'Abbrechen')) return; try { await icu.req('/events/' + e.id, { method: 'DELETE' }); icu.clear(); toast('Gelöscht'); location.hash = 'kalender'; } catch (x) { toast(x.message, 5000); } } }, 'Löschen'))),
       h('p', { class: 'muted' }, fmtD(day) + ' · ' + (e.category === 'NOTE' ? 'Notiz' : race ? 'Wettkampf (' + e.category.replace('RACE_', '') + ')' : 'Geplant: ' + sportName(e.type)) + (day < today() ? ' · nicht als absolviert verknüpft' : '')),
       h('div', { class: 'kpis', style: 'margin:12px 0' }, kpi(dur(e.moving_time), 'Dauer'), kpi(km(e.distance), 'Distanz'), kpi(e.icu_training_load || '', 'Load geplant'), kpi(e.icu_intensity ? Math.round(e.icu_intensity) + ' %' : '', 'Intensität'), kpi(e.indoor ? 'Indoor' : '', 'Ort')),
-      h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Beschreibung'), e.description ? md(e.description) : h('p', { class: 'muted' }, 'Keine Beschreibung.'),
+      h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Beschreibung'), e.description ? T.steps(e.description) : h('p', { class: 'muted' }, 'Keine Beschreibung.'),
         e.workout_doc?.steps?.length ? [h('h3', null, 'Ablauf'), stepsList(e.workout_doc.steps)] : null),
       h('p', { class: 'small', style: 'margin-top:12px' }, h('a', { href: 'https://intervals.icu/?w=' + monday(day), target: '_blank', rel: 'noopener' }, 'In intervals.icu öffnen')));
   }).catch(T.catchView(el));
@@ -326,7 +326,7 @@ views.aktivitaet = (el, id) => {
         kpi(a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' m' : '', 'Aufstieg'), kpi(a.icu_training_load ?? '', 'Load'), kpi(a.icu_intensity ? Math.round(a.icu_intensity) + ' %' : '', 'Intensität'),
         kpi(a.average_cadence ? Math.round(a.average_cadence * (isRun(a.type) && a.average_cadence < 120 ? 2 : 1)) : '', 'Kadenz'), kpi(a.icu_average_watts ? Math.round(a.icu_average_watts) + ' W' : '', 'Ø Leistung'),
         kpi(a.icu_rpe || a.perceived_exertion || '', 'RPE'), kpi(a.feel || '', 'Gefühl (1 bis 5)'), kpi(a.calories || '', 'kcal'), kpi(a.elapsed_time && a.elapsed_time - a.moving_time > 120 ? dur(a.elapsed_time) : '', 'Gesamtzeit')),
-      a.description ? h('div', { class: 'card', style: 'margin-bottom:12px' }, md(a.description)) : null,
+      a.description ? h('div', { class: 'card', style: 'margin-bottom:12px' }, T.steps(a.description)) : null,
       mapBox, charts,
       h('div', { class: 'grid', style: 'margin-top:12px' }, zoneBar(a.icu_hr_zone_times, 'Zeit in Pulszonen'), zoneBar(a.pace_zone_times, 'Zeit in Tempozonen'), zoneBar(a.icu_zone_times, 'Zeit in Leistungszonen')),
       ivBox);

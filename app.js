@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -425,6 +425,52 @@ function md(text) {
   }
   return box;
 }
+/* Beschreibung einer Einheit als Aufzählung: Zeilen, Sätze und Komma-Ketten werden zu einzelnen Punkten, Titelzeilen zu Zwischentiteln. */
+const ABBR = /(?:^|[\s(])(?:[A-Za-zÄÖÜäöü]|ca|min|max|inkl|exkl|bzw|evtl|Nr|usw|vgl|resp|ev|sog|Std|Min|Sek|\d+)\.$/;
+function sentences(t) {
+  const out = []; let cur = '', depth = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]; cur += c;
+    if (c === '(') depth++; else if (c === ')') depth = Math.max(0, depth - 1);
+    if (depth || !/[.!?]/.test(c) || !/\s/.test(t[i + 1] || '') || !/[A-ZÄÖÜ0-9«]/.test(t.slice(i + 1).trimStart()[0] || '')) continue;
+    if (c === '.' && ABBR.test(cur)) continue;
+    out.push(cur.trim()); cur = '';
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+function commaParts(t) {
+  const out = []; let cur = '', depth = 0;
+  for (const c of t) { if (c === '(') depth++; else if (c === ')') depth = Math.max(0, depth - 1); if (c === ',' && !depth) { out.push(cur.trim()); cur = ''; } else cur += c; }
+  out.push(cur.trim());
+  const p = out.filter(Boolean);
+  if (p.length < 2 || /^(Wenn|Falls|Sobald|Weil|Da|Obwohl|Solange|Bevor|Nachdem|Während)\s/.test(t)) return [t];
+  if (p.length < 3 && !p.slice(1).some(x => /^\d/.test(x))) return [t];
+  return p;
+}
+const clean = x => { x = x.trim().replace(/[.;]$/, ''); return x ? x[0].toUpperCase() + x.slice(1) : ''; };
+function stepItems(text) {
+  const items = [];
+  for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+    const l = raw.trim(); if (!l) continue;
+    let m;
+    if (/^#{1,6}\s/.test(l)) { items.push({ t: 'h', x: l.replace(/^#+\s*/, '') }); continue; }
+    if (l.length > 2 && l.length < 60 && /[A-ZÄÖÜ]/.test(l) && !/[a-zäöüß]/.test(l) && !/^\d/.test(l) || /^[^.,]{3,40}:$/.test(l)) { items.push({ t: 'h', x: l.replace(/:$/, '') }); continue; }
+    if ((m = l.match(/^(\d{1,2})[.)]\s+(.*)$/))) { items.push({ t: 'n', n: m[1], x: clean(m[2]) }); continue; }
+    if ((m = l.match(/^[-•*–]\s+(.*)$/))) { items.push({ t: 'b', x: clean(m[1]) }); continue; }
+    for (const sn of sentences(l)) for (const part of commaParts(sn)) { const x = clean(part); if (x) items.push({ t: 'b', x }); }
+  }
+  return items;
+}
+function steps(text) {
+  const box = h('div', { class: 'md steps' }); let ul = null;
+  for (const it of stepItems(text)) {
+    if (it.t === 'h') { ul = null; box.append(h('h3', null, it.x[0] + it.x.slice(1).toLowerCase())); continue; }
+    if (!ul) { ul = h('ul'); box.append(ul); }
+    ul.append(it.t === 'n' ? h('li', { class: 'num' }, h('span', { class: 'n' }, it.n + '.'), h('span', null, inline(it.x))) : h('li', null, inline(it.x)));
+  }
+  return box;
+}
 function editableText(title, get, set) {
   const wrap = h('section', { class: 'card', style: 'margin-bottom:16px' });
   const show = () => rc(wrap, h('div', { class: 'spread' }, h('h2', { style: 'margin-top:0' }, title), h('button', { class: 'ghost mini', onclick: edit }, 'Bearbeiten')), md(get()));
@@ -833,7 +879,7 @@ document.addEventListener('click', e => {
 }, true);
 setInterval(() => { if (dirty && store.ready() && !saving) save(); updateSync(); }, 30000);
 
-window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, nextRaces, TEMPLATES, VERSION, PRIO, prioInfo, taperAt };
+window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, steps, stepItems, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, nextRaces, TEMPLATES, VERSION, PRIO, prioInfo, taperAt };
 
 /* Spaltentitel fuer die gestapelte Tabellenansicht auf schmalen Bildschirmen */
 function labelCells(root) {

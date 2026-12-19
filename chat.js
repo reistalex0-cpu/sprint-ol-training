@@ -22,7 +22,7 @@ Arbeitsweise:
 - Lies zuerst die nötigen Daten mit den Werkzeugen (Kalender, Fitness, Plan, Profil), bevor du planst oder bewertest. Erfinde keine Werte.
 - Berücksichtige Phase, Wochenziele, Zielanlässe, Verletzungsgeschichte und die Vorgaben im Trainingsplan.
 - Geplante Einheiten trägst du nur ein, wenn die Person das verlangt oder einem Vorschlag zugestimmt hat. Nenne danach kurz, was eingetragen wurde.
-- Beschreibungen von Einheiten konkret: Einlaufen, Hauptteil mit Wiederholungen, Dauer, Pausen, Zielbereich (Puls oder Tempo), Auslaufen.
+- Beschreibungen von Einheiten konkret: Einlaufen, Hauptteil mit Wiederholungen, Dauer, Pausen, Zielbereich (Puls oder Tempo), Auslaufen. Immer als Aufzählung schreiben, kein Fliesstext: ein Schritt pro Zeile, jede Zeile beginnt mit «- ». Blöcke bei Bedarf mit einer Titelzeile in Grossbuchstaben trennen (z. B. EINLAUFEN, HAUPTTEIL, AUSLAUFEN).
 - Anlässe haben eine Stufe, die die Vorbereitung bestimmt: A = volles Tapering (höchstens 10 Tage: Umfang deutlich senken, Intensität kurz halten). B = reduziertes Tapering (rund 5 Tage, nur leicht entlasten). C und Training = fester Bestandteil im Plan ohne Tapering; sie zählen als Einheit der Woche (meist als Qualitätseinheit) und die Woche wird darum herum geplant.
 - Planungshorizont im Kalender (intervals.icu): Es wird immer 4 Wochen im Voraus geplant. Tage 15 bis 28: Grobplanung (pro Tag Art der Einheit, Dauer, Schwerpunkt, Titel beginnt mit «Grob: »). Tage 8 bis 14: spezifisch (vollständige Beschreibung mit Ablauf und Zielbereichen). Die nächsten 7 Tage sind fixiert: dort nichts verschieben oder ändern, ausser die Person verlangt es ausdrücklich oder es gibt einen klaren Grund (Krankheit, Schmerzen, deutliche Übermüdung); dann die Änderung vorschlagen und Zustimmung abwarten. Beim Nachführen der Planung zuerst den Kalender der nächsten 28 Tage lesen, Lücken füllen, Grobeinträge beim Übergang in die 2-Wochen-Zone ausarbeiten (update_workout) und keine Doppel anlegen.
 - Prüfung absolvierter Einheiten: Soll und Ist vergleichen (Dauer, Intensität, Puls, Load, ausgelassene oder zusätzliche Einheiten), Fitness und Form sowie Tagebuch (Wade, Knie, RPE) einbeziehen. Auffälliges kurz nennen und konkrete Plananpassungen vorschlagen. Nichts im Kalender ändern, bevor die Person zustimmt. Wenn alles im Plan liegt, das in zwei Sätzen sagen.
@@ -198,7 +198,11 @@ function mount(box) {
   const ta = h('textarea', { placeholder: matchMedia('(max-width:900px)').matches ? 'Frage oder Auftrag an Claude' : 'Frage oder Auftrag an Claude, z. B. «Planen Sie mir die nächste Woche»', 'aria-label': 'Nachricht an Claude', rows: 1 });
   const send = h('button', { type: 'submit' }, 'Senden');
   const chips = h('div', { class: 'chips' });
-  const bubble = (cls, node) => { const b = h('div', { class: 'msg ' + cls }, node); list.append(b); list.scrollTop = list.scrollHeight; return b; };
+  /* Das Fenster bleibt immer bei der neusten Nachricht: nach jeder Änderung am Verlauf und nach jeder Grössenänderung (Einblenden, Tastatur am Handy). */
+  const toEnd = () => { list.scrollTop = list.scrollHeight; requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; }); };
+  new MutationObserver(toEnd).observe(list, { childList: true, subtree: true, characterData: true });
+  if (window.ResizeObserver) new ResizeObserver(toEnd).observe(list);
+  const bubble = (cls, node) => { const b = h('div', { class: 'msg ' + cls }, node); list.append(b); toEnd(); return b; };
   const paint = () => {
     rc(list);
     if (!hasKey()) bubble('', h('div', null, h('p', null, 'Für den Chat braucht es einen eigenen Claude API-Schlüssel. '), h('p', null, h('a', { href: '#einstellungen' }, 'Schlüssel in den Einstellungen eintragen'), '. Die Nutzung wird in der Claude Console nach Verbrauch abgerechnet, getrennt vom Claude-Abo.')));
@@ -218,7 +222,7 @@ function mount(box) {
     let cur = null, acc = '';
     const fin = () => { if (cur && acc.trim()) rc(cur, md(acc)); else if (cur) cur.remove(); cur = null; acc = ''; };
     const ui = {
-      text: d => { if (!cur) cur = bubble('', ''); acc += d; cur.textContent = acc; cur.style.whiteSpace = 'pre-wrap'; list.scrollTop = list.scrollHeight; },
+      text: d => { if (!cur) cur = bubble('', ''); acc += d; cur.textContent = acc; cur.style.whiteSpace = 'pre-wrap'; toEnd(); },
       note: t => { fin(); bubble('tool', '· ' + t); },
       next: fin
     };
