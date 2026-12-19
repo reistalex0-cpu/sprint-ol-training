@@ -122,6 +122,24 @@ function lineChart(x, ser, opt = {}) {
   return h('div', null, svg, tip);
 }
 const legend = items => h('div', { class: 'legend' }, items.map(([c, l]) => h('span', null, h('i', { style: 'background:' + c }), l)));
+/* Einordnung der Form (Fitness minus Ermüdung) in Worten */
+function formInfo(f) {
+  if (f < -30) return ['Überlastet', 'Sehr hohe Ermüdung. Belastung senken, sonst steigt das Verletzungsrisiko.', 'var(--bad)'];
+  if (f < -10) return ['Im Aufbau', 'Sie trainieren mehr als gewohnt. Das ist der gewünschte Bereich, um fitter zu werden.', 'var(--warn)'];
+  if (f <= 5) return ['Ausgeglichen', 'Belastung und Erholung halten sich die Waage. Weder ermüdet noch besonders frisch.', 'var(--ink)'];
+  if (f <= 20) return ['Frisch', 'Gut erholt. Idealer Bereich für Wettkämpfe.', 'var(--ok)'];
+  return ['Sehr frisch', 'Sehr erholt, aber die Fitness sinkt, wenn das länger anhält.', 'var(--pri)'];
+}
+function fitTiles(now, prev) {
+  const f = now.ctl - now.atl, fi = formInfo(f), dc = prev ? now.ctl - prev.ctl : null;
+  const tile = (v, col, title, sub, wide) => h('div', { class: 'kpi', style: wide ? 'grid-column:1/-1' : null }, h('b', { style: 'color:' + col }, v), h('span', { style: 'color:var(--ink);font-weight:500;display:block' }, title), h('span', null, sub));
+  return h('div', null,
+    h('div', { class: 'kpis', style: 'grid-template-columns:1fr 1fr' },
+      tile((f > 0 ? '+' : '') + num(f) + ' · ' + fi[0], fi[2], 'Form', 'Fitness minus Ermüdung. ' + fi[1], true),
+      tile(num(now.ctl), 'var(--ctl)', 'Fitness', 'Ihr Trainingsstand: mittlere Belastung der letzten 6 Wochen.' + (dc != null ? ' ' + (Math.abs(dc) < 0.5 ? 'Stabil' : (dc > 0 ? 'Steigt: +' : 'Sinkt: ') + dc.toFixed(1)) + ' in 7 Tagen.' : '')),
+      tile(num(now.atl), 'var(--atl)', 'Ermüdung', 'Belastung der letzten 7 Tage. ' + (now.atl > now.ctl * 1.3 ? 'Deutlich über Ihrem Trainingsstand.' : now.atl > now.ctl + 1 ? 'Etwas über Ihrem Trainingsstand.' : now.atl < now.ctl - 1 ? 'Unter Ihrem Trainingsstand.' : 'Auf Höhe Ihres Trainingsstands.'))),
+    h('p', { class: 'muted small', style: 'margin:6px 2px 0' }, 'Skala Form: unter -30 überlastet, -30 bis -10 im Aufbau, -10 bis +5 ausgeglichen, +5 bis +20 frisch (Wettkampf), darüber sehr frisch.'));
+}
 const formColor = f => f > 5 ? 'var(--ok)' : f < -30 ? 'var(--bad)' : f < -10 ? 'var(--warn)' : null;
 
 /* ---------- Start ---------- */
@@ -151,9 +169,8 @@ views.heute = el => {
   if (!icu.ok()) { dayBox.append(T.noIcu()); return; }
   const mo = monday(t);
   icu.get('wellness', addDays(t, -8), t).then(w => {
-    const last = [...w].reverse().find(x => x.ctl != null); if (!last) return;
-    const form = last.ctl - last.atl;
-    rc(fit, kpi(num(last.ctl), 'Fitness', 'var(--ctl)'), kpi(num(last.atl), 'Ermüdung', 'var(--atl)'), kpi((form > 0 ? '+' : '') + num(form), 'Form', formColor(form) || 'var(--form)'));
+    const ww = w.filter(x => x.ctl != null), last = ww[ww.length - 1]; if (!last) return;
+    fit.className = ''; rc(fit, fitTiles(last, ww.find(x => x.id >= addDays(last.id, -7) && x.id < last.id)));
   }).catch(() => {});
   Promise.all([icu.get('activities', mo, t), icu.get('events', t, addDays(t, 6))]).then(([ac, ev]) => {
     const run = ac.filter(a => isRun(a.type)).reduce((x, a) => x + (a.moving_time || 0), 0), tot = ac.reduce((x, a) => x + (a.moving_time || 0), 0);
@@ -194,20 +211,22 @@ async function importWorkouts(file) {
 }
 
 /* ---------- Kalender ---------- */
-let calStart = addDays(monday(today()), -7);
+const isMob = () => matchMedia('(max-width:900px)').matches;
+const calHome = () => addDays(monday(today()), isMob() ? 0 : -7);
+let calStart = calHome(), toToday = isMob();
 const WEEKS = 6;
 /* Planungshorizont: nächste 7 Tage fixiert, bis 14 Tage spezifisch, bis 28 Tage Grobplanung */
 function horizon(ws, t) { const we = addDays(ws, 6); if (we < t) return null; const d = daysBetween(t, ws); return d <= 0 ? ['fixiert', 'fix'] : d <= 7 ? [d <= 6 ? 'fixiert / spezifisch' : 'spezifisch', 'spez'] : d <= 13 ? ['spezifisch', 'spez'] : d <= 27 ? ['Grobplanung', 'grob'] : ['noch offen', 'offen']; }
 views.kalender = el => {
   const d = T.data, t = today(), end = addDays(calStart, WEEKS * 7 - 1);
   const grid = h('div', { class: 'cal' });
-  const go = n => { calStart = n == null ? addDays(monday(t), -7) : addDays(calStart, n * 7); T.render(); };
+  const go = n => { if (n == null) { calStart = calHome(); toToday = true; } else calStart = addDays(calStart, n * 7); T.render(); };
   const head = h('div', { class: 'spread', style: 'margin-bottom:10px' }, h('h1', { style: 'margin:0' }, 'Kalender'),
     h('div', { class: 'row' }, h('button', { class: 'ghost mini', onclick: () => go(-WEEKS + 1), 'aria-label': 'Früher' }, '‹ Früher'), h('button', { class: 'ghost mini', onclick: () => go(null) }, 'Heute'), h('button', { class: 'ghost mini', onclick: () => go(WEEKS - 1), 'aria-label': 'Später' }, 'Später ›'),
       (() => { const f = h('input', { type: 'file', accept: '.json,application/json', id: 'cal_imp' }); f.addEventListener('change', () => { if (f.files[0]) importWorkouts(f.files[0]); f.value = ''; });
         return h('button', { class: 'ghost mini', title: 'Vorbereitete Einheiten (Datei import/einheiten.json im Speicherordner oder eigene Datei) nach intervals.icu übertragen', onclick: async () => { const r = await importWorkouts(); if (r === null) f.click(); } }, 'Importieren', h('span', { style: 'position:absolute;left:-9999px' }, f)); })(),
       h('button', { class: 'mini', onclick: () => T.planWorkout(t) }, 'Einheit planen')));
-  const draw = (ac = [], ev = [], wl = []) => {
+  const draw = (ac = [], ev = [], wl = [], final = !icu.ok()) => {
     const cells = [h('div', { class: 'hd' }, 'Woche'), ...['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => h('div', { class: 'hd' }, x))];
     for (let w = 0; w < WEEKS; w++) {
       const ws = addDays(calStart, w * 7), we = addDays(ws, 6);
@@ -242,16 +261,18 @@ views.kalender = el => {
             [e.category === 'NOTE' ? 'Notiz' : isRaceEv(e) ? 'Wettkampf' : sportName(e.type), dur(e.moving_time), e.icu_training_load ? 'Load ' + e.icu_training_load : ''].filter(Boolean).join(' · '),
             txt ? h('div', { class: 'muted' }, txt.length > 110 ? txt.slice(0, 110) + ' …' : txt) : null));
         });
-        cells.push(h('div', { class: (day === t ? 'today ' : '') + (day < t ? 'past ' : '') + (items.some(x => !x.classList.contains('taper')) ? '' : 'empty-day') },
+        cells.push(h('div', { class: (day === t ? 'today ' : '') + (day < t ? 'past ' : '') + (items.some(x => !x.classList.contains('taper')) || day === t ? '' : 'empty-day') + (isMob() && day < t && calStart === calHome() ? ' before-today' : '') },
           h('div', { class: 'dnum' }, h('span', null, fmtDs(day)), h('button', { type: 'button', title: 'Einheit planen', 'aria-label': 'Einheit planen am ' + fmtD(day), onclick: () => T.planWorkout(day) }, '+')), items));
       }
     }
     rc(grid, cells);
+    if (toToday) requestAnimationFrame(() => { const c = grid.querySelector('.today'); if (c) c.scrollIntoView({ block: isMob() ? 'start' : 'center', behavior: 'instant' }); else scrollTo(0, 0); });
+    if (final) toToday = false;
   };
   draw();
   rc(el, head, grid, icu.ok() ? h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Ausgefüllt = absolviert, gestrichelt = geplant. Ein Klick öffnet die Einheit mit allen Angaben und Karte. Planung: 4 Wochen voraus grob, bis 2 Wochen voraus spezifisch, die nächsten 7 Tage fixiert.') : T.noIcu());
   if (icu.ok()) Promise.all([icu.get('activities', calStart, end), icu.get('events', calStart, end), icu.get('wellness', calStart, end < t ? end : t).catch(() => [])])
-    .then(([a, e, w]) => { if (grid.isConnected) draw(a.filter(x => x.type), e, w); }).catch(e => toast(e.message, 5000));
+    .then(([a, e, w]) => { if (grid.isConnected) draw(a.filter(x => x.type), e, w, true); }).catch(e => toast(e.message, 5000));
 };
 
 /* ---------- Geplante Einheit ---------- */
@@ -354,10 +375,11 @@ views.fitness = el => {
     const bars = h('div', { style: 'display:flex;align-items:flex-end;gap:3px;height:140px' }, wk.map(k => { const q = weeks[k]; return h('div', { style: 'flex:1;max-width:34px;display:flex;flex-direction:column;justify-content:flex-end;height:100%', title: 'Woche ab ' + fmtDs(k) + ': ' + hrs(q.run + q.oth) + ' h, davon Laufen ' + hrs(q.run) + ' h, Load ' + Math.round(q.load) }, h('div', { style: `height:${q.oth / mxW * 100}%;background:var(--ride);opacity:.55` }), h('div', { style: `height:${q.run / mxW * 100}%;background:var(--run)` })); }));
     const hrv = W.filter(q => q.id <= t && (q.restingHR || q.hrv));
     rc(body,
-      h('div', { class: 'kpis', style: 'margin:12px 0' }, kpi(num(now.ctl), 'Fitness (CTL)', 'var(--ctl)'), kpi(num(now.atl), 'Ermüdung (ATL)', 'var(--atl)'), kpi((f > 0 ? '+' : '') + num(f), 'Form', formColor(f) || 'var(--form)'), kpi(now.rampRate != null ? (now.rampRate > 0 ? '+' : '') + num(now.rampRate, 1) : '', 'Steigerung pro Woche'), kpi(now.restingHR || '', 'Ruhepuls'), kpi(now.hrv ? num(now.hrv) : '', 'HRV')),
+      h('div', { style: 'margin:12px 0' }, fitTiles(now, W.find(q => q.id >= addDays(now.id, -7) && q.id < now.id))),
+      h('div', { class: 'kpis', style: 'margin:12px 0' }, kpi(now.rampRate != null ? (now.rampRate > 0 ? '+' : '') + num(now.rampRate, 1) : '', 'Steigerung pro Woche'), kpi(now.restingHR || '', 'Ruhepuls'), kpi(now.hrv ? num(now.hrv) : '', 'HRV')),
       h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Fitness und Ermüdung'), legend([['var(--ctl)', 'Fitness'], ['var(--atl)', 'Ermüdung']]),
         lineChart(x, [{ y: ctl, color: 'var(--ctl)', label: 'Fitness', w: 2.4, fill: true }, { y: atl, color: 'var(--atl)', label: 'Ermüdung', w: 1.4 }], { xticks: xt, marks, xfmt, h: 220, min: 0, label: 'Verlauf Fitness und Ermüdung' })),
-      h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Form'), h('p', { class: 'muted small' }, 'Fitness minus Ermüdung. Unter -30: hohes Risiko. -10 bis -30: Aufbau. Über +5: frisch (Wettkampf). Werte nach heute rechnen mit den geplanten Einheiten.'),
+      h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Form'), h('p', { class: 'muted small' }, 'Fitness minus Ermüdung. Werte nach heute rechnen mit den geplanten Einheiten.'),
         lineChart(x, [{ y: form, color: 'var(--form)', label: 'Form', fmt: v => (v > 0 ? '+' : '') + Math.round(v) }], { xticks: xt, marks, xfmt, h: 150, zero: 0, label: 'Verlauf Form' })),
       h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Wochenumfang'), legend([['var(--run)', 'Laufen'], ['var(--ride)', 'Übriges']]), bars, h('div', { class: 'spread small muted' }, h('span', null, fmtDs(wk[0] || from)), h('span', null, 'max. ' + hrs(mxW) + ' h'), h('span', null, fmtDs(wk[wk.length - 1] || t)))),
       hrv.length > 5 ? h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Ruhepuls und HRV'), legend([['#e53935', 'Ruhepuls'], ['#00897b', 'HRV']]),

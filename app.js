@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -82,7 +82,7 @@ function changed() {
   data.aktualisiert = new Date().toISOString();
   LS.set('data', data); dirty = true; LS.set('dirty', true);
   updateSync();
-  clearTimeout(changed.t); changed.t = setTimeout(() => store.ready() && save(), 4000);
+  clearTimeout(changed.t); changed.t = setTimeout(() => store.ready() && save(), 1500);
 }
 
 /* ---------- Speicher: lokaler Ordner (File System Access API) ---------- */
@@ -105,11 +105,12 @@ const folder = {
   },
   async pick() {
     this.dir = await window.showDirectoryPicker({ id: 'trainingsapp', mode: 'readwrite' });
-    await idbSet('dir', this.dir); this.granted = true;
+    await idbSet('dir', this.dir); this.granted = true; LS.set('autoConnect', true);
   },
   async regrant() {
     if (!this.dir) return this.pick();
     this.granted = (await this.dir.requestPermission({ mode: 'readwrite' })) === 'granted';
+    if (this.granted) LS.set('autoConnect', true);
   },
   ready() { return !!(this.dir && this.granted); },
   async read() {
@@ -160,7 +161,7 @@ const drive = {
         callback: r => {
           if (r.error) return rej(new Error(r.error));
           this.token = { t: r.access_token, exp: Date.now() + (r.expires_in - 60) * 1000 };
-          LS.set('gtoken', this.token); res();
+          LS.set('gtoken', this.token); LS.set('autoConnect', true); res();
         },
         error_callback: e => rej(new Error(e.type || 'popup'))
       });
@@ -296,7 +297,7 @@ async function load(interactive) {
   updateSync();
 }
 
-let saving = false;
+let saving = false, lastSave = '';
 async function save(force) {
   if (!store.ready()) { updateSync(); if (force === 'button') connect(); return; }
   if (saving) return; saving = true; setSync('Speichere …');
@@ -313,7 +314,7 @@ async function save(force) {
     }
     await impl.write(JSON.stringify(data, null, 1));
     baseMod = impl.lastMod; LS.set('baseMod', baseMod);
-    dirty = false; LS.set('dirty', false);
+    dirty = false; LS.set('dirty', false); lastSave = new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
   } catch (e) { toast('Speichern fehlgeschlagen: ' + e.message, 5000); }
   saving = false; updateSync();
 }
@@ -322,8 +323,9 @@ function updateSync() {
   const ok = store.ready();
   $('#btnGoogle').textContent = store.kind() === 'folder' ? (folder.dir ? 'Ordner freigeben' : 'Ordner wählen') : 'Mit Google verbinden';
   $('#btnGoogle').hidden = ok;
-  if (!ok) setSync(dirty ? 'Nur lokal, nicht gespeichert' : 'Nicht verbunden', 'warn');
-  else setSync(dirty ? 'Ungespeichert' : 'Gespeichert', dirty ? 'warn' : 'ok');
+  if (!ok) setSync(dirty ? 'Noch nicht gespeichert' : 'Nicht verbunden', 'warn');
+  else setSync(dirty ? 'Speichere …' : 'Automatisch gespeichert' + (lastSave ? ' ' + lastSave : ''), dirty ? 'warn' : 'ok');
+  $('#btnSave').hidden = ok && !dirty;
 }
 
 /* ---------- intervals.icu ---------- */
@@ -817,7 +819,19 @@ addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 $('#btnGoogle').addEventListener('click', connect);
 $('#btnSave').addEventListener('click', () => save('button'));
 addEventListener('beforeunload', e => { if (dirty && store.ready()) { save(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && store.ready() && !dirty) load(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && store.ready() && !dirty) load(); if (document.visibilityState === 'hidden' && dirty && store.ready()) save(); });
+/* Automatisches Speichern ohne Zutun: Die Verbindung zum Speicher (Google-Anmeldung läuft nach rund einer Stunde ab,
+   Ordnerfreigabe nach Browser-Neustart) wird beim nächsten Klick still erneuert. Browser erlauben das nur nach einer Nutzeraktion. */
+let renewAt = 0;
+document.addEventListener('click', e => {
+  if (!LS.get('autoConnect', false) || Date.now() < renewAt || e.target.closest('#btnGoogle, dialog') || location.hash === '#einstellungen') return;
+  const isDrive = store.kind() === 'drive';
+  const need = isDrive ? (!drive.token || drive.token.exp < Date.now() + 600000) && !!LS.get('clientId', '') && !!window.google?.accounts?.oauth2 : !!folder.dir && !folder.granted;
+  if (!need) return;
+  renewAt = Date.now() + 60000;
+  (isDrive ? drive.connect() : folder.regrant()).then(async () => { if (!store.ready()) return; if (dirty) await save(); else await load(); updateSync(); }).catch(() => updateSync());
+}, true);
+setInterval(() => { if (dirty && store.ready() && !saving) save(); updateSync(); }, 30000);
 
 window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, nextRaces, TEMPLATES, VERSION, PRIO, prioInfo, taperAt };
 
@@ -828,6 +842,7 @@ function labelCells(root) {
 addEventListener('DOMContentLoaded', async () => {
   new MutationObserver(() => labelCells($('#view'))).observe($('#view'), { childList: true, subtree: true });
   if (store.kind() === 'folder' && folder.supported()) await folder.init();
+  if ((store.kind() === 'drive' && LS.get('clientId', '')) || folder.dir) LS.set('autoConnect', true);
   updateSync(); render();
   if (store.ready()) await load();
   else if (!data.anlaesse.length && !data.plan.length) {

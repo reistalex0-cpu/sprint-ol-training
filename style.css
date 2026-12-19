@@ -105,7 +105,8 @@ tr.now td{background:color-mix(in srgb,var(--pri) 10%,transparent)}
   .cal{grid-template-columns:minmax(0,1fr)}
   .cal>.hd{display:none}
   .cal>div{min-height:0}
-  .cal .empty-day{display:none}
+  .cal .empty-day,.cal .before-today{display:none}
+  .cal .today{scroll-margin-top:56px}
 }
 .map{height:420px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
 .map.tall{height:min(72vh,720px)}
