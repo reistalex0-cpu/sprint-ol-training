@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -35,6 +35,7 @@ function s(tag, attrs, ...kids) {
   for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : String(c));
   return e;
 }
+const rc = (el, ...k) => el.replaceChildren(...k.flat(Infinity).filter(x => x != null && x !== false));
 const pad = n => String(n).padStart(2, '0');
 const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const today = () => iso(new Date());
@@ -320,7 +321,7 @@ const isRun = t => /run/i.test(t || '');
 /* ---------- Dialoge ---------- */
 function ask(title, text, yes, no) {
   return new Promise(res => {
-    const d = $('#dlg'), f = $('#dlgForm'); f.replaceChildren(
+    const d = $('#dlg'), f = $('#dlgForm'); rc(f, 
       h('h2', null, title), h('p', null, text),
       h('div', { class: 'row end' }, h('button', { class: 'ghost', value: 'no' }, no), h('button', { value: 'yes' }, yes)));
     d.onclose = () => res(d.returnValue === 'yes'); d.returnValue = ''; d.showModal();
@@ -341,7 +342,7 @@ function form(title, fields, vals = {}, extra) {
       inp.id = 'f_' + fd.k; inputs[fd.k] = inp;
       return h('label', { style: fd.full ? 'grid-column:1/-1' : null }, fd.l, inp);
     });
-    f.replaceChildren(h('h2', null, title), h('div', { class: 'grid2' }, els), extra ? extra(inputs) : null,
+    rc(f, h('h2', null, title), h('div', { class: 'grid2' }, els), extra ? extra(inputs) : null,
       h('div', { class: 'row end' }, h('button', { class: 'ghost', value: 'cancel', formnovalidate: true }, 'Abbrechen'), h('button', { value: 'ok' }, 'Übernehmen')));
     d.onclose = () => {
       if (d.returnValue !== 'ok') return res(null);
@@ -385,10 +386,10 @@ function md(text) {
 }
 function editableText(title, get, set) {
   const wrap = h('section', { class: 'card', style: 'margin-bottom:16px' });
-  const show = () => wrap.replaceChildren(h('div', { class: 'spread' }, h('h2', { style: 'margin-top:0' }, title), h('button', { class: 'ghost mini', onclick: edit }, 'Bearbeiten')), md(get()));
+  const show = () => rc(wrap, h('div', { class: 'spread' }, h('h2', { style: 'margin-top:0' }, title), h('button', { class: 'ghost mini', onclick: edit }, 'Bearbeiten')), md(get()));
   const edit = () => {
     const ta = h('textarea', { class: 'code', rows: 18, 'aria-label': title }); ta.value = get();
-    wrap.replaceChildren(h('h2', { style: 'margin-top:0' }, title),
+    rc(wrap, h('h2', { style: 'margin-top:0' }, title),
       h('p', { class: 'muted small' }, 'Absätze, Listen mit «- », Tabellen mit «| Spalte | Spalte |», Zwischentitel mit «### », Links als [Text](https://…).'), ta,
       h('div', { class: 'row end', style: 'margin-top:8px' }, h('button', { class: 'ghost', onclick: show }, 'Abbrechen'), h('button', { onclick: () => { set(ta.value); changed(); show(); } }, 'Übernehmen')));
     ta.focus();
@@ -406,7 +407,7 @@ function nextRaces(n = 3, prio) {
 function noIcu() {
   return h('div', { class: 'empty' }, 'intervals.icu ist nicht verbunden. ', h('a', { href: '#einstellungen' }, 'API-Schlüssel eintragen'), '.');
 }
-function catchView(el) { return e => el.replaceChildren(h('div', { class: 'empty' }, 'Daten konnten nicht geladen werden: ' + e.message)); }
+function catchView(el) { return e => rc(el, h('div', { class: 'empty' }, 'Daten konnten nicht geladen werden: ' + e.message)); }
 
 /* Dekoratives Bild: Sprint-OL-Bahn auf Stadtkarte */
 function courseMap(label) {
@@ -463,7 +464,7 @@ views.heute = el => {
   const week = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Diese Woche'), h('p', { class: 'muted' }, 'Lade …'));
   const fr = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Fristen und nächste Anlässe'));
   const ol = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'OL-Fehlerbild'));
-  el.replaceChildren(h('h1', null, 'Sprint-OL-Saison 2027'), h('div', { class: 'hero' }, courseMap(label), side), h('div', { class: 'grid' }, week, fr, ol));
+  rc(el, h('h1', null, 'Sprint-OL-Saison 2027'), h('div', { class: 'hero' }, courseMap(label), side), h('div', { class: 'grid' }, week, fr, ol));
 
   // Fristen
   const due = data.aufgaben.filter(a => !a.erledigt && a.faellig && daysBetween(t, a.faellig) <= 60).sort((a, b) => a.faellig < b.faellig ? -1 : 1);
@@ -481,7 +482,7 @@ views.heute = el => {
     runs.forEach(r => { const a = olCalc(r); ol.append(h('div', { class: 'hbar' }, h('span', null, fmtDs(r.datum) + ' ' + (r.anlass || '')), h('div', { class: 'bar' }, h('i', { style: 'width:' + Math.min(100, a.lossPct * 4) + '%' })), h('span', null, a.lossPct.toFixed(1) + ' %'))); });
   }
 
-  if (!icu.ok()) { week.replaceChildren(h('h2', { style: 'margin-top:0' }, 'Diese Woche'), noIcu()); kp.remove(); return; }
+  if (!icu.ok()) { rc(week, h('h2', { style: 'margin-top:0' }, 'Diese Woche'), noIcu()); kp.remove(); return; }
   const m = monday(t), sun = addDays(m, 6);
   Promise.all([icu.get('events', m, sun), icu.get('activities', m, sun), icu.get('wellness', addDays(t, -90), t)]).then(([ev, ac, we]) => {
     const ul2 = h('ul', { class: 'list' });
@@ -490,17 +491,17 @@ views.heute = el => {
       const items = [...ev.filter(e => e.start_date_local.slice(0, 10) === d).map(e => h('div', null, '○ ' + (e.name || e.category))), ...ac.filter(a => a.start_date_local.slice(0, 10) === d).map(a => h('div', { style: 'color:var(--ok)' }, '✓ ' + (a.name || a.type) + ' · ' + fmtT(a.moving_time) + (a.distance ? ' · ' + (a.distance / 1000).toFixed(1) + ' km' : '')))];
       if (items.length) ul2.append(h('li', { style: d === t ? 'font-weight:700' : null }, h('span', { class: 'date' }, fmtDs(d)), h('div', null, items)));
     }
-    week.replaceChildren(h('h2', { style: 'margin-top:0' }, 'Diese Woche'), ul2.children.length ? ul2 : h('p', { class: 'muted' }, 'Keine Einträge.'));
+    rc(week, h('h2', { style: 'margin-top:0' }, 'Diese Woche'), ul2.children.length ? ul2 : h('p', { class: 'muted' }, 'Keine Einträge.'));
     const run = ac.filter(a => isRun(a.type)).reduce((x, a) => x + (a.moving_time || 0), 0), tot = ac.reduce((x, a) => x + (a.moving_time || 0), 0);
-    if (wk) soll.replaceChildren(
+    if (wk) rc(soll, 
       h('div', { class: 'hbar' }, h('span', null, 'Laufen'), h('div', { class: 'bar' }, h('i', { style: 'width:' + Math.min(100, run / 36 / (wk.lauf || 1)) + '%' })), h('span', null, hrs(run) + '/' + (wk.lauf ?? '-'))),
       h('div', { class: 'hbar' }, h('span', null, 'Total'), h('div', { class: 'bar soll' }, h('i', { style: 'width:' + Math.min(100, tot / 36 / (wk.total || 1)) + '%' })), h('span', null, hrs(tot) + '/' + (wk.total ?? '-'))));
     const w = we.filter(x => x.ctl != null);
     if (w.length) {
       const last = w[w.length - 1], prev = w[w.length - 2] || last;
       const form = prev.ctl - prev.atl;
-      kp.replaceChildren(h('div', { class: 'kpi' }, h('b', null, Math.round(last.ctl)), h('span', null, 'Fitness CTL')), h('div', { class: 'kpi' }, h('b', null, Math.round(last.atl)), h('span', null, 'Ermüdung ATL')), h('div', { class: 'kpi' }, h('b', null, (form > 0 ? '+' : '') + Math.round(form)), h('span', null, 'Form TSB')));
-      spark.replaceChildren(h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'CTL (magenta) und ATL (braun), 90 Tage'), sparkline([w.map(x => x.ctl), w.map(x => x.atl)], ['var(--route)', 'var(--contour)']));
+      rc(kp, h('div', { class: 'kpi' }, h('b', null, Math.round(last.ctl)), h('span', null, 'Fitness CTL')), h('div', { class: 'kpi' }, h('b', null, Math.round(last.atl)), h('span', null, 'Ermüdung ATL')), h('div', { class: 'kpi' }, h('b', null, (form > 0 ? '+' : '') + Math.round(form)), h('span', null, 'Form TSB')));
+      rc(spark, h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'CTL (magenta) und ATL (braun), 90 Tage'), sparkline([w.map(x => x.ctl), w.map(x => x.atl)], ['var(--route)', 'var(--contour)']));
     }
   }).catch(catchView(week));
 };
@@ -523,7 +524,7 @@ const TEMPLATES = [
 views.kalender = el => {
   const t = today(), end = addDays(calStart, 6);
   const grid = h('div', { class: 'week' });
-  el.replaceChildren(
+  rc(el, 
     h('div', { class: 'spread' }, h('h1', null, 'Woche ab ' + fmtDs(calStart)),
       h('div', { class: 'row' },
         h('button', { class: 'ghost', onclick: () => { calStart = addDays(calStart, -7); render(); } }, '‹ Vorwoche'),
@@ -598,7 +599,7 @@ views.ol = el => {
   const runs = [...data.ollaeufe].sort((a, b) => a.datum < b.datum ? 1 : -1);
   const st = olStats(runs);
   const head = h('div', { class: 'spread' }, h('h1', null, 'OL-Auswertung'), h('button', { onclick: () => { const r = { id: uid(), datum: today(), anlass: '', disziplin: 'Sprint', posten: [] }; data.ollaeufe.push(r); changed(); location.hash = 'ol-' + r.id; } }, 'Lauf erfassen'));
-  if (!runs.length) { el.replaceChildren(head, h('div', { class: 'empty' }, 'Noch keine Läufe. Erfassen Sie Wettkämpfe und OL-Trainings mit Zwischenzeiten, dann zeigt die App Zeitverlust pro Posten, Fehlerarten und den Verlauf.')); return; }
+  if (!runs.length) { rc(el, head, h('div', { class: 'empty' }, 'Noch keine Läufe. Erfassen Sie Wettkämpfe und OL-Trainings mit Zwischenzeiten, dann zeigt die App Zeitverlust pro Posten, Fehlerarten und den Verlauf.')); return; }
   const maxT = Math.max(1, ...Object.values(st.by));
   const kpis = h('div', { class: 'kpis', style: 'grid-template-columns:repeat(auto-fit,minmax(140px,1fr))' },
     h('div', { class: 'kpi' }, h('b', null, runs.length), h('span', null, 'Läufe ausgewertet')),
@@ -611,13 +612,13 @@ views.ol = el => {
   const kmL = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'km-Leistung nach Disziplin'), Object.keys(byD).length ? h('table', null, h('tbody', null, Object.entries(byD).map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, fmtT(v.reduce((a, b) => a + b, 0) / v.length * 60) + ' min/km'), h('td', { class: 'muted' }, v.length + ' Läufe'))))) : h('p', { class: 'muted' }, 'Laufzeit und Bahnlänge erfassen.'));
   const tbl = h('table', { class: 'stack' }, h('thead', null, h('tr', null, ['Datum', 'Anlass', 'Disziplin', 'Zeit', 'Rang', 'Verlust', 'Hauptfehler'].map(x => h('th', null, x)))),
     h('tbody', null, runs.map(r => { const c = olCalc(r); const top = Object.entries(c.byType).sort((a, b) => b[1] - a[1])[0]; return h('tr', null, h('td', null, fmtDs(r.datum)), h('td', null, h('a', { href: '#ol-' + r.id }, r.anlass || 'ohne Namen')), h('td', null, r.disziplin), h('td', null, r.laufzeit || fmtT(c.tot)), h('td', null, r.rang ? r.rang + (r.teilnehmer ? '/' + r.teilnehmer : '') : ''), h('td', null, c.loss ? fmtT(c.loss) + ' (' + c.lossPct.toFixed(1) + ' %)' : ''), h('td', null, top ? top[0] : '')); })));
-  el.replaceChildren(head, kpis, h('div', { class: 'grid', style: 'margin-top:16px' }, types, trend, kmL), h('h2', null, 'Alle Läufe'), h('div', { class: 'card scroll' }, tbl));
+  rc(el, head, kpis, h('div', { class: 'grid', style: 'margin-top:16px' }, types, trend, kmL), h('h2', null, 'Alle Läufe'), h('div', { class: 'card scroll' }, tbl));
 };
 function parseList(t) { return String(t).split(/[\n\t;, ]+/).map(x => x.trim()).filter(Boolean).map(parseT); }
 function legsFrom(list, cum) { if (!cum) return list; return list.map((v, i) => v - (i ? list[i - 1] : 0)); }
 views.olEdit = (el, id) => {
   const r = data.ollaeufe.find(x => x.id === id);
-  if (!r) { el.replaceChildren(h('div', { class: 'empty' }, 'Lauf nicht gefunden. ', h('a', { href: '#ol' }, 'Zur Übersicht'))); return; }
+  if (!r) { rc(el, h('div', { class: 'empty' }, 'Lauf nicht gefunden. ', h('a', { href: '#ol' }, 'Zur Übersicht'))); return; }
   const F = [['datum', 'Datum', 'date'], ['anlass', 'Anlass oder Training'], ['disziplin', 'Disziplin', 'select', DISZ], ['ort', 'Ort, Karte'], ['kategorie', 'Kategorie'], ['laufzeit', 'Laufzeit (h:mm:ss)'], ['rang', 'Rang', 'number'], ['teilnehmer', 'Teilnehmende', 'number'], ['rueckstand', 'Rückstand auf Sieger (m:ss)'], ['km', 'Bahnlänge km', 'number'], ['hm', 'Steigung m', 'number'], ['gefuehl', 'Gefühl (1 bis 10)', 'number']];
   const set = (k, v) => { r[k] = v; changed(); };
   const fields = h('div', { class: 'grid2' }, F.map(([k, l, t, o]) => {
@@ -634,8 +635,8 @@ views.olEdit = (el, id) => {
   const legBox = h('div');
   const drawLegs = () => {
     const c = olCalc(r);
-    if (!c.legs.length) { legBox.replaceChildren(h('p', { class: 'muted' }, 'Noch keine Postenzeiten.')); return; }
-    legBox.replaceChildren(
+    if (!c.legs.length) { rc(legBox, h('p', { class: 'muted' }, 'Noch keine Postenzeiten.')); return; }
+    rc(legBox, 
       h('div', { class: 'kpis', style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:10px 0' },
         h('div', { class: 'kpi' }, h('b', null, fmtT(c.tot)), h('span', null, 'Summe Teilstrecken')),
         h('div', { class: 'kpi' }, h('b', { style: 'color:var(--route)' }, fmtT(c.loss)), h('span', null, 'Zeitverlust (' + c.lossPct.toFixed(1) + ' %)')),
@@ -658,7 +659,7 @@ views.olEdit = (el, id) => {
     changed(); drawLegs(); toast(r.posten.length + ' Teilstrecken übernommen');
   };
   drawLegs();
-  el.replaceChildren(
+  rc(el, 
     h('p', null, h('a', { href: '#ol' }, '‹ OL-Auswertung')),
     h('h1', null, r.anlass || 'Neuer Lauf'),
     h('div', { class: 'card' }, fields, h('label', { style: 'display:flex;gap:10px;align-items:center;margin-top:12px' }, chk, 'Stempel nicht registriert oder nachgestempelt'), h('label', { style: 'margin-top:12px' }, 'Technikfokus', fokus), h('label', { style: 'margin-top:12px' }, 'Notizen zum Lauf (Routenwahlen, Erkenntnisse)', note)),
@@ -683,7 +684,7 @@ views.plan = el => {
   }
   const wtab = h('tbody');
   const fillW = (act = []) => {
-    wtab.replaceChildren(...data.wochen.map((w, i) => {
+    rc(wtab, ...data.wochen.map((w, i) => {
       const e = addDays(w.ab, 6), mine = act.filter(a => { const d = a.start_date_local.slice(0, 10); return d >= w.ab && d <= e; });
       const run = mine.filter(a => isRun(a.type)).reduce((x, a) => x + a.moving_time, 0), tot = mine.reduce((x, a) => x + a.moving_time, 0);
       const past = w.ab <= t;
@@ -693,7 +694,7 @@ views.plan = el => {
   };
   fillW();
   const secs = h('div');
-  const drawSecs = () => secs.replaceChildren(...data.plan.map((sec, i) => {
+  const drawSecs = () => rc(secs, ...data.plan.map((sec, i) => {
     const box = editableText(sec.titel, () => sec.text, v => { sec.text = v; });
     box.querySelector('.spread').append(h('div', { class: 'row' },
       i > 0 ? h('button', { class: 'ghost mini', 'aria-label': 'Nach oben', onclick: () => { data.plan.splice(i - 1, 0, data.plan.splice(i, 1)[0]); changed(); drawSecs(); } }, '↑') : null,
@@ -702,7 +703,7 @@ views.plan = el => {
     return box;
   }));
   drawSecs();
-  el.replaceChildren(
+  rc(el, 
     h('h1', null, 'Trainingsplan'), tl,
     h('div', { class: 'grid' }, P.map((p, i) => h('div', { class: 'card', style: 'border-top:6px solid ' + cols[i % cols.length] }, h('b', null, p.name), h('div', { class: 'small muted' }, fmtDs(p.von) + ' bis ' + fmtDs(p.bis)), h('p', { class: 'small' }, p.schwerpunkt)))),
     h('div', { class: 'spread' }, h('h2', null, 'Wochen: Soll und Ist'), h('button', { class: 'ghost mini', onclick: () => { const last = data.wochen[data.wochen.length - 1]; data.wochen.push({ ab: last ? addDays(last.ab, 7) : monday(t), phase: last?.phase || '', lauf: null, total: null, bemerkung: '' }); changed(); render(); } }, 'Woche anfügen')),
@@ -726,7 +727,7 @@ views.anlaesse = el => {
     h('div', { class: 'row' }, a.von >= t ? h('span', { class: 'tag prioC' }, daysBetween(t, a.von) + ' T') : null,
       h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Anlass bearbeiten', ANL_F, a); if (v) { Object.assign(a, v); changed(); render(); } } }, 'Bearbeiten'),
       h('button', { class: 'danger mini', onclick: async () => { if (await ask('Anlass löschen?', a.name + ' wird entfernt.', 'Löschen', 'Abbrechen')) { data.anlaesse = data.anlaesse.filter(x => x !== a); changed(); render(); } } }, 'Löschen')));
-  el.replaceChildren(
+  rc(el, 
     h('div', { class: 'spread' }, h('h1', null, 'Anlässe'), h('button', { onclick: async () => { const v = await form('Neuer Anlass', ANL_F, { prio: 'C', von: t }); if (v && v.name) { data.anlaesse.push({ id: uid(), ...v, bis: v.bis || v.von }); changed(); render(); } } }, 'Anlass erfassen')),
     h('p', { class: 'muted' }, 'A = Saisonhöhepunkt, B = wichtig, C = Trainingswettkampf.'),
     h('div', { class: 'card' }, h('ul', { class: 'list' }, up.map(item))),
@@ -742,9 +743,9 @@ views.tagebuch = el => {
   const fromIcu = h('div');
   if (icu.ok()) icu.get('activities', addDays(today(), -7), today()).then(ac => {
     const open = ac.filter(a => !data.tagebuch.some(x => x.icuId === a.id));
-    if (open.length) fromIcu.replaceChildren(h('p', { class: 'muted small' }, 'Aus intervals.icu übernehmen:'), h('div', { class: 'row' }, open.slice(0, 6).map(a => h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Eintrag', TB_F, { datum: a.start_date_local.slice(0, 10), einheit: a.name || a.type, dauer: Math.round((a.moving_time || 0) / 60), letzteSauber: true }); if (v) { data.tagebuch.push({ id: uid(), icuId: a.id, ...v }); changed(); render(); } } }, fmtDs(a.start_date_local.slice(0, 10)) + ' ' + (a.name || a.type)))));
+    if (open.length) rc(fromIcu, h('p', { class: 'muted small' }, 'Aus intervals.icu übernehmen:'), h('div', { class: 'row' }, open.slice(0, 6).map(a => h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Eintrag', TB_F, { datum: a.start_date_local.slice(0, 10), einheit: a.name || a.type, dauer: Math.round((a.moving_time || 0) / 60), letzteSauber: true }); if (v) { data.tagebuch.push({ id: uid(), icuId: a.id, ...v }); changed(); render(); } } }, fmtDs(a.start_date_local.slice(0, 10)) + ' ' + (a.name || a.type)))));
   }).catch(() => {});
-  el.replaceChildren(
+  rc(el, 
     h('div', { class: 'spread' }, h('h1', null, 'Tagebuch'), h('button', { onclick: () => add() }, 'Eintrag erfassen')),
     h('p', { class: 'muted' }, 'Nach jeder Einheit: RPE, Gefühl in Wade und Knie (0 = beschwerdefrei), ob die letzte Wiederholung sauber lief.'),
     fromIcu,
@@ -758,7 +759,7 @@ views.tagebuch = el => {
 views.aufgaben = el => {
   const list = [...data.aufgaben].sort((a, b) => (a.erledigt - b.erledigt) || ((a.faellig || '9') < (b.faellig || '9') ? -1 : 1));
   const txt = h('input', { id: 'auf_text', placeholder: 'Neue Aufgabe' }), due = h('input', { type: 'date', id: 'auf_due', style: 'max-width:180px' });
-  el.replaceChildren(h('h1', null, 'Aufgaben und Fristen'),
+  rc(el, h('h1', null, 'Aufgaben und Fristen'),
     h('form', { class: 'row', style: 'margin-bottom:16px', onsubmit: e => { e.preventDefault(); if (!txt.value.trim()) return; data.aufgaben.push({ id: uid(), text: txt.value.trim(), faellig: due.value, erledigt: false }); txt.value = ''; due.value = ''; changed(); render(); } }, h('div', { style: 'flex:1 1 240px' }, txt), due, h('button', null, 'Hinzufügen')),
     h('div', { class: 'card' }, h('ul', { class: 'list' }, list.map(a => h('li', null,
       h('input', { type: 'checkbox', checked: a.erledigt, style: 'width:24px;min-height:24px;margin-top:2px', 'aria-label': 'erledigt', onchange: e => { a.erledigt = e.target.checked; changed(); render(); } }),
@@ -766,16 +767,16 @@ views.aufgaben = el => {
       h('button', { class: 'danger mini', onclick: () => { data.aufgaben = data.aufgaben.filter(x => x !== a); changed(); render(); } }, 'Löschen'))))));
 };
 
-views.reise = el => el.replaceChildren(h('h1', null, 'Reise und Logistik'), editableText('Reiseplanung', () => data.reise, v => { data.reise = v; }));
+views.reise = el => rc(el, h('h1', null, 'Reise und Logistik'), editableText('Reiseplanung', () => data.reise, v => { data.reise = v; }));
 views.profil = el => {
   const w = data.werte;
-  el.replaceChildren(h('h1', null, 'Athletenprofil'),
+  rc(el, h('h1', null, 'Athletenprofil'),
     h('div', { class: 'kpis', style: 'grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-bottom:16px' }, [['schwelleTempo', 'Schwellentempo'], ['schwellePuls', 'Schwellenpuls'], ['hfMax', 'HF max'], ['ftp', 'FTP Velo (W)']].map(([k, l]) => h('div', { class: 'kpi' }, h('b', null, w[k] ?? '-'), h('span', null, l)))),
     h('div', { class: 'row', style: 'margin-bottom:16px' }, h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Werte', [{ k: 'schwelleTempo', l: 'Schwellentempo (m:ss/km)' }, { k: 'schwellePuls', l: 'Schwellenpuls', t: 'number' }, { k: 'hfMax', l: 'HF max', t: 'number' }, { k: 'ftp', l: 'FTP (W)', t: 'number' }], w); if (v) { Object.assign(w, v); changed(); render(); } } }, 'Werte ändern')),
     editableText('Profil', () => data.profil.text, v => { data.profil.text = v; }));
 };
 views.lawinen = el => {
-  el.replaceChildren(h('h1', null, 'Lawinenbulletin für Touren'),
+  rc(el, h('h1', null, 'Lawinenbulletin für Touren'),
     h('p', null, data.lawinen.hinweis || ''),
     h('div', { class: 'grid' }, data.lawinen.regionen.map(r => h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, r.name), h('p', { class: 'muted small' }, 'SLF-Warnregion ' + r.id),
       h('div', { class: 'row' }, h('a', { class: 'btn', style: 'display:inline-flex;align-items:center;text-decoration:none', href: 'https://aws.slf.ch/api/bulletin/document/regional/de/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener' }, 'Regionales Bulletin (PDF)'))))),
@@ -798,7 +799,7 @@ views.einstellungen = el => {
       if (await ask('Daten importieren?', 'Die aktuellen Daten werden durch «' + f.name + '» ersetzt. Im Speicherordner bleibt eine Tagessicherung.', 'Importieren', 'Abbrechen')) { data = normalize(j); changed(); render(); toast('Importiert'); }
     } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 5000); }
   });
-  el.replaceChildren(h('h1', null, 'Einstellungen'),
+  rc(el, h('h1', null, 'Einstellungen'),
     h('section', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Speicherort'),
       h('p', null, 'Alle Daten liegen in einer Datei ', h('b', null, FILE), ' in Ihrem Ordner ', h('b', null, 'Meine Ablage/02_Sport/Trainingsapp'), '. Täglich wird eine Sicherung im Unterordner «backups» abgelegt (30 Tage).'),
       h('div', { class: 'grid' },
@@ -830,7 +831,7 @@ function render() {
   if (!views[name]) name = 'heute';
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + (name === 'olEdit' ? 'ol' : name)) || a.removeAttribute('aria-current'));
   document.querySelectorAll('#tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
-  try { views[name](v, arg); } catch (e) { console.error(e); v.replaceChildren(h('div', { class: 'empty' }, 'Fehler in der Ansicht: ' + e.message)); }
+  try { views[name](v, arg); } catch (e) { console.error(e); rc(v, h('div', { class: 'empty' }, 'Fehler in der Ansicht: ' + e.message)); }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 $('#btnGoogle').addEventListener('click', connect);
