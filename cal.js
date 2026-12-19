@@ -1,0 +1,333 @@
+/* Trainingsportal: Start, Kalender, Einheiten, Fitness (Daten aus intervals.icu). */
+'use strict';
+{
+const T = window.TA;
+const { h, s, rc, icu, LS, toast, ask, md, views, fmtD, fmtDs, fmtT, today, addDays, monday, daysBetween, hrs, isRun, uid } = T;
+
+/* ---------- Formatierung ---------- */
+const SPORT = { Run: 'Laufen', TrailRun: 'Trail', VirtualRun: 'Laufband', Ride: 'Velo', VirtualRide: 'Velo indoor', GravelRide: 'Gravel', MountainBikeRide: 'Bike', WeightTraining: 'Kraft', Workout: 'Training', Hike: 'Wandern', Walk: 'Gehen', NordicSki: 'Langlauf', BackcountrySki: 'Skitour', Snowshoe: 'Schneeschuh', Swim: 'Schwimmen', Yoga: 'Yoga', Other: 'Anderes' };
+const sportName = t => SPORT[t] || t || 'Training';
+function sportColor(t) {
+  if (isRun(t)) return 'var(--run)';
+  if (/ride|bike/i.test(t || '')) return 'var(--ride)';
+  if (/weight|workout|yoga/i.test(t || '')) return 'var(--str)';
+  if (/hike|walk|ski|snow/i.test(t || '')) return 'var(--hike)';
+  return 'var(--note)';
+}
+const km = m => m ? (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km' : '';
+const dur = sec => { if (!sec) return ''; const hh = Math.floor(sec / 3600), mm = Math.round(sec % 3600 / 60); return hh ? hh + ' h ' + String(mm).padStart(2, '0') : mm + ' min'; };
+const pace = (mps) => mps ? fmtT(1000 / mps) + ' /km' : '';
+const speedOrPace = a => !a.average_speed ? '' : isRun(a.type) || /hike|walk/i.test(a.type) ? pace(a.average_speed) : (a.average_speed * 3.6).toFixed(1) + ' km/h';
+const num = (v, d = 0) => v == null || isNaN(v) ? '' : Number(v).toFixed(d);
+const kpi = (v, l, col) => v === '' || v == null ? null : h('div', { class: 'kpi' }, h('b', col ? { style: 'color:' + col } : null, v), h('span', null, l));
+const dOf = x => (x.start_date_local || '').slice(0, 10);
+const isRaceEv = e => /^RACE/.test(e.category || '');
+
+/* ---------- Routen-Vorschau ---------- */
+const thumbs = LS.get('thumbs', {});
+function thumbSvg(pts, color) {
+  const xs = pts.map(p => p[1]), ys = pts.map(p => p[0]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const kx = Math.cos((y0 + y1) / 2 * Math.PI / 180), w = (x1 - x0) * kx || 1e-6, hh = (y1 - y0) || 1e-6;
+  const W = 120, H = 46, sc = Math.min((W - 6) / w, (H - 6) / hh), ox = (W - w * sc) / 2, oy = (H - hh * sc) / 2;
+  return s('svg', { class: 'thumb', viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' },
+    s('polyline', { points: pts.map(p => (ox + (p[1] - x0) * kx * sc).toFixed(1) + ',' + (H - oy - (p[0] - y0) * sc).toFixed(1)).join(' '), fill: 'none', stroke: color, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
+}
+function latlngOf(streams) {
+  const st = (streams || []).find(x => x.type === 'latlng'); if (!st || !st.data) return [];
+  const out = [];
+  if (Array.isArray(st.data[0])) st.data.forEach((p, i) => out.push(p && p[0] != null ? [p[0], p[1], i] : null));
+  else if (st.data2) st.data.forEach((la, i) => out.push(la != null && st.data2[i] != null ? [la, st.data2[i], i] : null));
+  return out;
+}
+const streamOf = (streams, type) => ((streams || []).find(x => x.type === type) || {}).data || null;
+async function getStreams(id) { return icu.api('/activity/' + encodeURIComponent(id) + '/streams.json?types=latlng,time,distance,heartrate,altitude,velocity_smooth,cadence'); }
+let thumbQueue = Promise.resolve();
+function lazyThumb(a, box) {
+  if (!a.distance || a.trainer || /weight|yoga|virtual/i.test(a.type || '')) return;
+  const draw = pts => { if (pts && pts.length > 1) box.append(thumbSvg(pts, sportColor(a.type))); };
+  if (thumbs[a.id]) return draw(thumbs[a.id]);
+  if (thumbs[a.id] === 0) return;
+  thumbQueue = thumbQueue.then(async () => {
+    if (!box.isConnected) return;
+    try {
+      const ll = latlngOf(await getStreams(a.id)).filter(Boolean);
+      const step = Math.max(1, Math.ceil(ll.length / 80));
+      const pts = ll.filter((_, i) => i % step === 0).map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]);
+      thumbs[a.id] = pts.length > 1 ? pts : 0;
+      const keys = Object.keys(thumbs); if (keys.length > 150) keys.slice(0, keys.length - 150).forEach(k => delete thumbs[k]);
+      LS.set('thumbs', thumbs); draw(pts);
+    } catch { /* ohne Vorschau weiter */ }
+  });
+}
+
+/* ---------- Karten ---------- */
+function baseLayers() {
+  return {
+    'Landeskarte (swisstopo)': L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 19, maxNativeZoom: 18, attribution: '© swisstopo' }),
+    'Luftbild (swisstopo)': L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 20, maxNativeZoom: 19, attribution: '© swisstopo' }),
+    'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' })
+  };
+}
+const inCH = p => p[0] > 45.7 && p[0] < 47.9 && p[1] > 5.8 && p[1] < 10.6;
+function trackMap(box, pts) {
+  const map = L.map(box, { scrollWheelZoom: false });
+  const bl = baseLayers(); (inCH(pts[0]) ? bl['Landeskarte (swisstopo)'] : bl['OpenStreetMap']).addTo(map);
+  L.control.layers(bl).addTo(map);
+  const line = L.polyline(pts.map(p => [p[0], p[1]]), { color: '#d81b60', weight: 3.5, opacity: .9 }).addTo(map);
+  L.circleMarker(pts[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#2e7d32', fillOpacity: 1 }).addTo(map).bindTooltip('Start');
+  L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#c62828', fillOpacity: 1 }).addTo(map).bindTooltip('Ende');
+  map.fitBounds(line.getBounds(), { padding: [20, 20] });
+  map.on('click', () => map.scrollWheelZoom.enable());
+  setTimeout(() => map.invalidateSize(), 50);
+  return map;
+}
+
+/* ---------- Diagramme ---------- */
+/* x: Werte der x-Achse, series: [{y, color, label, fmt}], onHover(index) */
+function lineChart(x, ser, opt = {}) {
+  const H = opt.h || 150, padL = 44, padB = 18, padT = 8;
+  const svg = s('svg', { class: 'chart', role: 'img', 'aria-label': opt.label || 'Diagramm', style: 'height:' + H + 'px' });
+  const tip = h('div', { class: 'small muted', style: 'min-height:1.5em' }, opt.hint || '');
+  const draw = () => {
+    const W = svg.clientWidth || 600; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.replaceChildren();
+    const all = ser.flatMap(q => q.y).filter(v => v != null && isFinite(v)); if (!all.length || x.length < 2) return;
+    let mn = opt.min ?? Math.min(...all), mx = opt.max ?? Math.max(...all); if (mx === mn) { mx += 1; mn -= 1; }
+    const x0 = x[0], x1 = x[x.length - 1] || 1;
+    const X = v => padL + (v - x0) / (x1 - x0 || 1) * (W - padL - 6), Y = v => padT + (1 - (v - mn) / (mx - mn)) * (H - padT - padB);
+    for (let i = 0; i <= 3; i++) { const v = mn + (mx - mn) * i / 3, y = Y(v); svg.append(s('line', { x1: padL, x2: W - 6, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 1 }), s('text', { x: padL - 5, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)' }, (ser[0].fmt || (q => Math.round(q)))(v))); }
+    if (opt.zero != null && mn < opt.zero && mx > opt.zero) svg.append(s('line', { x1: padL, x2: W - 6, y1: Y(opt.zero), y2: Y(opt.zero), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
+    (opt.xticks || []).forEach(([v, l]) => svg.append(s('text', { x: X(v), y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, l)));
+    (opt.marks || []).forEach(([v, l, c]) => { svg.append(s('line', { x1: X(v), x2: X(v), y1: padT, y2: H - padB, stroke: c || 'var(--race)', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' })); if (l) svg.append(s('text', { x: X(v) + 3, y: padT + 10, 'font-size': 10.5, fill: c || 'var(--race)' }, l)); });
+    const step = Math.max(1, Math.floor(x.length / (W * 1.5)));
+    ser.forEach(q => {
+      let d = '', pen = false;
+      for (let i = 0; i < x.length; i += step) { const v = q.y[i]; if (v == null || !isFinite(v)) { pen = false; continue; } d += (pen ? 'L' : 'M') + X(x[i]).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; }
+      if (q.fill) svg.append(s('path', { d: d + `L${X(x1)} ${Y(Math.max(mn, opt.zero ?? mn))}L${X(x0)} ${Y(Math.max(mn, opt.zero ?? mn))}Z`, fill: q.color, opacity: .15, stroke: 'none' }));
+      svg.append(s('path', { d, fill: 'none', stroke: q.color, 'stroke-width': q.w || 1.8, 'stroke-linejoin': 'round' }));
+    });
+    const cur = s('line', { y1: padT, y2: H - padB, stroke: 'var(--ink)', 'stroke-width': 1, visibility: 'hidden' }); svg.append(cur);
+    const move = ev => {
+      const r = svg.getBoundingClientRect(), xv = x0 + (ev.clientX - r.left - padL) / (r.width - padL - 6) * (x1 - x0);
+      let lo = 0, hi = x.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (x[m] < xv) lo = m; else hi = m; }
+      const i = Math.abs(x[lo] - xv) < Math.abs(x[hi] - xv) ? lo : hi;
+      cur.setAttribute('x1', X(x[i])); cur.setAttribute('x2', X(x[i])); cur.setAttribute('visibility', 'visible');
+      tip.textContent = (opt.xfmt ? opt.xfmt(x[i], i) + ': ' : '') + ser.map(q => q.label + ' ' + (q.y[i] == null ? '-' : (q.fmt || (v => Math.round(v)))(q.y[i]))).join(' · ');
+      if (opt.onHover) opt.onHover(i);
+    };
+    svg.onpointermove = move; svg.onpointerdown = move;
+  };
+  new ResizeObserver(draw).observe(svg);
+  return h('div', null, svg, tip);
+}
+const legend = items => h('div', { class: 'legend' }, items.map(([c, l]) => h('span', null, h('i', { style: 'background:' + c }), l)));
+const formColor = f => f > 5 ? 'var(--ok)' : f < -30 ? 'var(--bad)' : f < -10 ? 'var(--warn)' : null;
+
+/* ---------- Start ---------- */
+views.heute = el => {
+  const d = T.data, t = today();
+  const chatBox = h('section', { class: 'card chat' });
+  const mountChat = () => T.chat ? T.chat.mount(chatBox) : rc(chatBox, h('div', { class: 'empty', style: 'margin:14px' }, 'Chat wird geladen …'));
+  mountChat(); if (!T.chat) addEventListener('ta-chat-ready', mountChat, { once: true });
+
+  const race = T.nextRaces(1, ['A'])[0] || T.nextRaces(1)[0];
+  const ph = T.curPhase(), wk = T.curWeek();
+  const kp = h('div', { class: 'kpis' },
+    race ? kpi(Math.max(0, daysBetween(t, race.von)) + ' T', 'bis ' + race.name) : null,
+    ph ? kpi(ph.name, 'Phase bis ' + fmtDs(ph.bis)) : null);
+  const fit = h('div', { class: 'kpis', style: 'margin-top:8px' });
+  const weekBox = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Diese Woche'), h('p', { class: 'muted small' }, wk ? 'Soll: ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total. ' + (wk.bemerkung || '') : 'Kein Wochenziel erfasst.'));
+  const dayBox = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Nächste Einheiten'));
+  const tasks = d.aufgaben.filter(a => !a.erledigt).sort((a, b) => (a.faellig || '9') < (b.faellig || '9') ? -1 : 1).slice(0, 5);
+  const taskBox = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, 'Offene Aufgaben'), h('a', { href: '#aufgaben', class: 'small' }, 'Alle')),
+    tasks.length ? h('ul', { class: 'list' }, tasks.map(a => h('li', null, h('div', { style: 'flex:1' }, a.text, a.faellig ? h('div', { class: 'small', style: a.faellig < t ? 'color:var(--bad)' : 'color:var(--muted)' }, 'fällig ' + fmtD(a.faellig)) : null)))) : h('p', { class: 'muted small' }, 'Keine offenen Aufgaben.'));
+  const races = T.nextRaces(4);
+  const raceBox = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, 'Anlässe'), h('a', { href: '#anlaesse', class: 'small' }, 'Alle')),
+    h('ul', { class: 'list' }, races.map(a => h('li', null, h('span', { class: 'date' }, fmtDs(a.von)), h('div', { style: 'flex:1' }, a.name, ' ', h('span', { class: 'tag prio' + a.prio }, a.prio)), h('span', { class: 'small muted' }, daysBetween(t, a.von) > 0 ? daysBetween(t, a.von) + ' T' : 'jetzt')))));
+  rc(el, h('div', { class: 'home' }, chatBox, h('div', { style: 'display:grid;gap:12px' }, h('div', null, kp, fit), weekBox, dayBox, raceBox, taskBox)));
+
+  if (!icu.ok()) { dayBox.append(T.noIcu()); return; }
+  const mo = monday(t);
+  icu.get('wellness', addDays(t, -8), t).then(w => {
+    const last = [...w].reverse().find(x => x.ctl != null); if (!last) return;
+    const form = last.ctl - last.atl;
+    rc(fit, kpi(num(last.ctl), 'Fitness', 'var(--ctl)'), kpi(num(last.atl), 'Ermüdung', 'var(--atl)'), kpi((form > 0 ? '+' : '') + num(form), 'Form', formColor(form) || 'var(--form)'));
+  }).catch(() => {});
+  Promise.all([icu.get('activities', mo, t), icu.get('events', t, addDays(t, 6))]).then(([ac, ev]) => {
+    const run = ac.filter(a => isRun(a.type)).reduce((x, a) => x + (a.moving_time || 0), 0), tot = ac.reduce((x, a) => x + (a.moving_time || 0), 0);
+    const bar = (ist, soll, l) => h('div', { class: 'hbar' }, h('span', null, l), h('div', { class: 'bar' }, h('i', { style: 'width:' + (soll ? Math.min(100, ist / 3600 / soll * 100) : 0) + '%' })), h('span', null, hrs(ist) + (soll ? ' / ' + soll + ' h' : ' h')));
+    weekBox.append(bar(run, wk?.lauf, 'Laufen'), bar(tot, wk?.total, 'Total'));
+    const list = ev.filter(e => !e.paired_activity_id).sort((a, b) => a.start_date_local < b.start_date_local ? -1 : 1).slice(0, 7);
+    dayBox.append(list.length ? h('ul', { class: 'list' }, list.map(e => h('li', null, h('span', { class: 'date' }, dOf(e) === t ? 'Heute' : fmtDs(dOf(e))),
+      h('div', { style: 'flex:1' }, h('a', { href: '#plan-' + e.id }, h('b', null, e.name || sportName(e.type))), h('div', { class: 'small muted' }, [e.category === 'NOTE' ? 'Notiz' : sportName(e.type), dur(e.moving_time), e.icu_training_load ? 'Load ' + e.icu_training_load : ''].filter(Boolean).join(' · ')))))) : h('p', { class: 'muted small' }, 'In den nächsten 7 Tagen ist nichts geplant. Fragen Sie Claude im Chat nach einem Wochenvorschlag.'));
+  }).catch(e => dayBox.append(h('p', { class: 'muted small' }, 'intervals.icu: ' + e.message)));
+};
+
+/* ---------- Kalender ---------- */
+let calStart = addDays(monday(today()), -14);
+const WEEKS = 5;
+views.kalender = el => {
+  const d = T.data, t = today(), end = addDays(calStart, WEEKS * 7 - 1);
+  const grid = h('div', { class: 'cal' });
+  const go = n => { calStart = n == null ? addDays(monday(t), -14) : addDays(calStart, n * 7); T.render(); };
+  const head = h('div', { class: 'spread', style: 'margin-bottom:10px' }, h('h1', { style: 'margin:0' }, 'Kalender'),
+    h('div', { class: 'row' }, h('button', { class: 'ghost mini', onclick: () => go(-WEEKS + 1), 'aria-label': 'Früher' }, '‹ Früher'), h('button', { class: 'ghost mini', onclick: () => go(null) }, 'Heute'), h('button', { class: 'ghost mini', onclick: () => go(WEEKS - 1), 'aria-label': 'Später' }, 'Später ›'),
+      h('button', { class: 'mini', onclick: () => T.planWorkout(t) }, 'Einheit planen')));
+  const draw = (ac = [], ev = [], wl = []) => {
+    const cells = [h('div', { class: 'hd' }, 'Woche'), ...['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => h('div', { class: 'hd' }, x))];
+    for (let w = 0; w < WEEKS; w++) {
+      const ws = addDays(calStart, w * 7), we = addDays(ws, 6);
+      const wa = ac.filter(a => dOf(a) >= ws && dOf(a) <= we), wp = ev.filter(e => dOf(e) >= ws && dOf(e) <= we && !e.paired_activity_id && e.category === 'WORKOUT');
+      const tot = wa.reduce((x, a) => x + (a.moving_time || 0), 0), run = wa.filter(a => isRun(a.type)), runKm = run.reduce((x, a) => x + (a.distance || 0), 0), load = wa.reduce((x, a) => x + (a.icu_training_load || 0), 0);
+      const planT = wp.filter(e => dOf(e) >= t).reduce((x, e) => x + (e.moving_time || 0), 0);
+      const soll = d.wochen.find(x => x.ab === ws), wlE = [...wl].reverse().find(x => x.id <= we && x.id >= ws && x.ctl != null);
+      const kw = (() => { const dt = T.parseD(ws); dt.setDate(dt.getDate() + 3); const j = new Date(dt.getFullYear(), 0, 4); return 1 + Math.round(((dt - j) / 864e5 - 3 + (j.getDay() + 6) % 7) / 7); })();
+      cells.push(h('div', { class: 'sum' }, h('b', null, 'KW ' + kw), h('div', { class: 'muted' }, fmtDs(ws).slice(3) + ' bis ' + fmtDs(we).slice(3)),
+        tot ? h('div', null, dur(tot), runKm ? ' · ' + (runKm / 1000).toFixed(0) + ' km Lauf' : '') : null,
+        load ? h('div', null, 'Load ' + Math.round(load)) : null,
+        planT ? h('div', { class: 'muted' }, 'geplant ' + dur(planT)) : null,
+        soll && (soll.total || soll.lauf) ? h('div', { class: 'muted' }, 'Soll ' + (soll.total ?? '-') + ' h, Lauf ' + (soll.lauf ?? '-') + ' h') : null,
+        soll?.phase ? h('div', { class: 'muted' }, 'Phase ' + soll.phase) : null,
+        wlE ? h('div', { style: 'margin-top:3px' }, h('span', { style: 'color:var(--ctl)' }, 'Fit ' + num(wlE.ctl)), ' ', h('span', { style: 'color:' + (formColor(wlE.ctl - wlE.atl) || 'var(--form)') }, 'Form ' + num(wlE.ctl - wlE.atl))) : null));
+      for (let i = 0; i < 7; i++) {
+        const day = addDays(ws, i), items = [];
+        d.anlaesse.filter(a => day >= a.von && day <= (a.bis || a.von)).forEach(a => items.push(h('a', { class: 'ev race', href: '#anlaesse' }, h('b', null, a.name), 'Anlass ' + a.prio + (a.ort ? ' · ' + a.ort : ''))));
+        ac.filter(a => dOf(a) === day).forEach(a => {
+          const c = sportColor(a.type);
+          const box = h('a', { class: 'ev done', href: '#akt-' + a.id, style: `--c:${c};border-left-color:${c}` }, h('b', null, a.name || sportName(a.type)),
+            [dur(a.moving_time), km(a.distance), speedOrPace(a)].filter(Boolean).join(' · '),
+            h('div', { class: 'muted' }, [a.average_heartrate ? 'HF ' + Math.round(a.average_heartrate) : '', a.icu_training_load ? 'Load ' + a.icu_training_load : '', a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' Hm' : ''].filter(Boolean).join(' · ')));
+          lazyThumb(a, box); items.push(box);
+        });
+        ev.filter(e => dOf(e) === day && !e.paired_activity_id).forEach(e => {
+          const c = isRaceEv(e) ? 'var(--race)' : e.category === 'NOTE' ? 'var(--note)' : sportColor(e.type);
+          const txt = (e.description || '').replace(/\s+/g, ' ').trim();
+          items.push(h('a', { class: 'ev plan' + (isRaceEv(e) ? ' race' : ''), href: '#plan-' + e.id, style: 'border-left-color:' + c }, h('b', null, e.name || sportName(e.type)),
+            [e.category === 'NOTE' ? 'Notiz' : isRaceEv(e) ? 'Wettkampf' : sportName(e.type), dur(e.moving_time), e.icu_training_load ? 'Load ' + e.icu_training_load : ''].filter(Boolean).join(' · '),
+            txt ? h('div', { class: 'muted' }, txt.length > 110 ? txt.slice(0, 110) + ' …' : txt) : null));
+        });
+        cells.push(h('div', { class: (day === t ? 'today ' : '') + (day < t ? 'past ' : '') + (items.length ? '' : 'empty-day') },
+          h('div', { class: 'dnum' }, h('span', null, fmtDs(day)), h('button', { type: 'button', title: 'Einheit planen', 'aria-label': 'Einheit planen am ' + fmtD(day), onclick: () => T.planWorkout(day) }, '+')), items));
+      }
+    }
+    rc(grid, cells);
+  };
+  draw();
+  rc(el, head, grid, icu.ok() ? h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Ausgefüllt = absolviert, gestrichelt = geplant. Ein Klick öffnet die Einheit mit allen Angaben und Karte.') : T.noIcu());
+  if (icu.ok()) Promise.all([icu.get('activities', calStart, end), icu.get('events', calStart, end), icu.get('wellness', calStart, end < t ? end : t).catch(() => [])])
+    .then(([a, e, w]) => { if (grid.isConnected) draw(a.filter(x => x.type), e, w); }).catch(e => toast(e.message, 5000));
+};
+
+/* ---------- Geplante Einheit ---------- */
+function stepsList(steps, depth = 0) {
+  return h('ul', { style: 'margin:.2em 0;padding-left:1.2em' }, steps.map(st => {
+    const tgt = st.hr ? 'Puls ' + [st.hr.start ?? st.hr.value, st.hr.end].filter(v => v != null).join(' bis ') + (st.hr.units === '%lthr' ? ' % Schwelle' : st.hr.units === 'hr_zone' ? ' (Zone)' : '') : st.pace ? 'Tempo ' + [st.pace.start ?? st.pace.value, st.pace.end].filter(v => v != null).join(' bis ') + ' ' + (st.pace.units || '') : st.power ? 'Leistung ' + [st.power.start ?? st.power.value, st.power.end].filter(v => v != null).join(' bis ') + ' ' + (st.power.units || '') : '';
+    return h('li', null, [st.reps ? st.reps + 'x' : '', st.text || '', st.duration ? dur(st.duration) : '', st.distance ? km(st.distance) : '', tgt].filter(Boolean).join(' · '), st.steps ? stepsList(st.steps, depth + 1) : null);
+  }));
+}
+views.einheit = (el, id) => {
+  if (!icu.ok()) return rc(el, T.noIcu());
+  rc(el, h('p', { class: 'muted' }, 'Lade Einheit …'));
+  icu.req('/events/' + encodeURIComponent(id)).then(e => {
+    const day = dOf(e), race = isRaceEv(e);
+    rc(el, h('p', null, h('a', { href: '#kalender' }, '‹ Kalender')),
+      h('div', { class: 'spread' }, h('h1', { style: 'margin:0' }, e.name || sportName(e.type)),
+        h('div', { class: 'row' }, h('button', { class: 'ghost', onclick: () => T.planWorkout(day, e) }, 'Ändern'),
+          h('button', { class: 'danger', onclick: async () => { if (!await ask('Einheit löschen?', '«' + (e.name || '') + '» vom ' + fmtD(day) + ' wird in intervals.icu gelöscht.', 'Löschen', 'Abbrechen')) return; try { await icu.req('/events/' + e.id, { method: 'DELETE' }); icu.clear(); toast('Gelöscht'); location.hash = 'kalender'; } catch (x) { toast(x.message, 5000); } } }, 'Löschen'))),
+      h('p', { class: 'muted' }, fmtD(day) + ' · ' + (e.category === 'NOTE' ? 'Notiz' : race ? 'Wettkampf (' + e.category.replace('RACE_', '') + ')' : 'Geplant: ' + sportName(e.type)) + (day < today() ? ' · nicht als absolviert verknüpft' : '')),
+      h('div', { class: 'kpis', style: 'margin:12px 0' }, kpi(dur(e.moving_time), 'Dauer'), kpi(km(e.distance), 'Distanz'), kpi(e.icu_training_load || '', 'Load geplant'), kpi(e.icu_intensity ? Math.round(e.icu_intensity) + ' %' : '', 'Intensität'), kpi(e.indoor ? 'Indoor' : '', 'Ort')),
+      h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Beschreibung'), e.description ? md(e.description) : h('p', { class: 'muted' }, 'Keine Beschreibung.'),
+        e.workout_doc?.steps?.length ? [h('h3', null, 'Ablauf'), stepsList(e.workout_doc.steps)] : null),
+      h('p', { class: 'small', style: 'margin-top:12px' }, h('a', { href: 'https://intervals.icu/?w=' + monday(day), target: '_blank', rel: 'noopener' }, 'In intervals.icu öffnen')));
+  }).catch(T.catchView(el));
+};
+
+/* ---------- Absolvierte Einheit ---------- */
+const ZCOL = ['#90a4ae', '#42a5f5', '#66bb6a', '#ffca28', '#ff7043', '#e53935', '#8e24aa'];
+function zoneBar(times, title) {
+  const tt = (times || []).map(z => typeof z === 'object' && z ? z.secs || 0 : z || 0), sum = tt.reduce((a, b) => a + b, 0); if (!sum) return null;
+  return h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, title), tt.map((v, i) => v ? h('div', { class: 'hbar' }, h('span', null, 'Zone ' + (i + 1)), h('div', { class: 'bar' }, h('i', { style: 'width:' + v / sum * 100 + '%;background:' + ZCOL[i % 7] })), h('span', null, fmtT(v) + ' · ' + Math.round(v / sum * 100) + ' %')) : null));
+}
+views.aktivitaet = (el, id) => {
+  if (!icu.ok()) return rc(el, T.noIcu());
+  rc(el, h('p', { class: 'muted' }, 'Lade Einheit …'));
+  icu.api('/activity/' + encodeURIComponent(id)).then(a => {
+    const day = dOf(a), d = T.data;
+    const mapBox = h('div', { class: 'map' }), charts = h('div'), ivBox = h('div');
+    const olRun = d.ollaeufe.find(r => r.icuId === a.id);
+    const stub = !a.moving_time && /strava/i.test(a.source || '');
+    rc(el, h('p', null, h('a', { href: '#kalender' }, '‹ Kalender')),
+      h('div', { class: 'spread' }, h('h1', { style: 'margin:0' }, a.name || sportName(a.type)),
+        h('div', { class: 'row' },
+          h('button', { class: 'ghost', onclick: () => { let r = olRun; if (!r) { r = { id: uid(), datum: day, anlass: a.name || '', disziplin: 'Sprint', posten: [], icuId: a.id, km: a.distance ? +(a.distance / 1000).toFixed(1) : null }; d.ollaeufe.push(r); T.changed(); } location.hash = 'ol-' + r.id; } }, olRun ? 'OL-Auswertung öffnen' : 'Als OL-Lauf auswerten'),
+          h('a', { class: 'btn ghost', style: 'display:inline-flex;align-items:center;text-decoration:none', href: 'https://intervals.icu/activities/' + encodeURIComponent(a.id), target: '_blank', rel: 'noopener' }, 'intervals.icu'))),
+      h('p', { class: 'muted' }, fmtD(day) + ((a.start_date_local || '').length > 15 ? ', ' + a.start_date_local.slice(11, 16) + ' Uhr' : '') + ' · ' + sportName(a.type) + (a.device_name ? ' · ' + a.device_name : '')),
+      stub ? h('div', { class: 'empty' }, 'Diese Einheit kommt von Strava. Strava gibt die Daten nicht an andere Programme weiter. Verbinden Sie die Uhr (z. B. Garmin, Polar, Suunto, Coros) direkt mit intervals.icu, dann erscheinen Karte und Verlauf.') : null,
+      h('div', { class: 'kpis', style: 'margin:12px 0' },
+        kpi(dur(a.moving_time), 'Bewegungszeit'), kpi(km(a.distance), 'Distanz'), kpi(speedOrPace(a), isRun(a.type) ? 'Ø Tempo' : 'Ø Geschwindigkeit'),
+        kpi(a.average_heartrate ? Math.round(a.average_heartrate) : '', 'Ø Puls'), kpi(a.max_heartrate || '', 'Max. Puls'),
+        kpi(a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' m' : '', 'Aufstieg'), kpi(a.icu_training_load ?? '', 'Load'), kpi(a.icu_intensity ? Math.round(a.icu_intensity) + ' %' : '', 'Intensität'),
+        kpi(a.average_cadence ? Math.round(a.average_cadence * (isRun(a.type) && a.average_cadence < 120 ? 2 : 1)) : '', 'Kadenz'), kpi(a.icu_average_watts ? Math.round(a.icu_average_watts) + ' W' : '', 'Ø Leistung'),
+        kpi(a.icu_rpe || a.perceived_exertion || '', 'RPE'), kpi(a.feel || '', 'Gefühl (1 bis 5)'), kpi(a.calories || '', 'kcal'), kpi(a.elapsed_time && a.elapsed_time - a.moving_time > 120 ? dur(a.elapsed_time) : '', 'Gesamtzeit')),
+      a.description ? h('div', { class: 'card', style: 'margin-bottom:12px' }, md(a.description)) : null,
+      mapBox, charts,
+      h('div', { class: 'grid', style: 'margin-top:12px' }, zoneBar(a.icu_hr_zone_times, 'Zeit in Pulszonen'), zoneBar(a.pace_zone_times, 'Zeit in Tempozonen'), zoneBar(a.icu_zone_times, 'Zeit in Leistungszonen')),
+      ivBox);
+    mapBox.hidden = true;
+    getStreams(a.id).then(st => {
+      const ll = latlngOf(st), pts = ll.filter(Boolean), time = streamOf(st, 'time'), dist = streamOf(st, 'distance');
+      let marker = null, map = null;
+      if (pts.length > 1) { mapBox.hidden = false; map = trackMap(mapBox, pts); marker = L.circleMarker(pts[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#1565c0', fillOpacity: 1 }).addTo(map); }
+      const useD = dist && dist[dist.length - 1] > 0, x = useD ? dist : time; if (!x) return;
+      const xfmt = (v, i) => (useD ? (v / 1000).toFixed(2) + ' km' : '') + (time ? (useD ? ', ' : '') + fmtT(time[i]) : '');
+      const xt = []; if (useD) { const stp = [0.5, 1, 2, 5, 10, 20].find(q => x[x.length - 1] / 1000 / q <= 10) || 50; for (let k = stp; k * 1000 < x[x.length - 1]; k += stp) xt.push([k * 1000, k + ' km']); } else { const stp = [300, 600, 900, 1800, 3600].find(q => x[x.length - 1] / q <= 10) || 7200; for (let k = stp; k < x[x.length - 1]; k += stp) xt.push([k, fmtT(k)]); }
+      const onHover = i => { if (marker && ll[i]) marker.setLatLng([ll[i][0], ll[i][1]]); };
+      const hr = streamOf(st, 'heartrate'), alt = streamOf(st, 'altitude'), vel = streamOf(st, 'velocity_smooth');
+      const card = (title, node) => h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, title), node);
+      if (hr) charts.append(card('Puls', lineChart(x, [{ y: hr, color: '#e53935', label: 'Puls' }], { xticks: xt, xfmt, onHover, label: 'Pulsverlauf', hint: 'Mit der Maus oder dem Finger über das Diagramm fahren: Der Punkt auf der Karte folgt.' })));
+      if (vel && (isRun(a.type) || /hike|walk/i.test(a.type))) {
+        const pc = vel.map(v => v && v > 0.8 ? Math.min(900, 1000 / v) : null), ok = pc.filter(Boolean).sort((p, q) => p - q);
+        charts.append(card('Tempo', lineChart(x, [{ y: pc.map(v => v == null ? null : -v), color: '#1565c0', label: 'Tempo', fmt: v => fmtT(-v) }], { xticks: xt, xfmt: (v, i) => xfmt(v, i), onHover, min: -(ok[Math.floor(ok.length * .97)] || 600), max: -(ok[Math.floor(ok.length * .01)] || 180), label: 'Tempoverlauf in Minuten pro Kilometer' })));
+      } else if (vel) charts.append(card('Geschwindigkeit', lineChart(x, [{ y: vel.map(v => v == null ? null : v * 3.6), color: '#1565c0', label: 'km/h', fmt: v => v.toFixed(1) }], { xticks: xt, xfmt, onHover })));
+      if (alt) charts.append(card('Höhe', lineChart(x, [{ y: alt, color: '#6d4c41', label: 'Höhe m', fill: true }], { xticks: xt, xfmt, onHover, h: 110 })));
+    }).catch(() => { charts.append(h('p', { class: 'muted small' }, 'Für diese Einheit liegen keine Verlaufsdaten vor.')); });
+    icu.api('/activity/' + encodeURIComponent(id) + '/intervals').then(iv => {
+      const list = (iv.icu_intervals || []).filter(q => q.type === 'WORK' || (iv.icu_intervals || []).length <= 40); if (list.length < 2) return;
+      rc(ivBox, h('h2', null, 'Abschnitte und Intervalle'), h('div', { class: 'card scroll' }, h('table', null, h('thead', null, h('tr', null, ['Nr.', 'Art', 'Dauer', 'Distanz', 'Tempo', 'Ø Puls', 'Max. Puls'].map(q => h('th', null, q)))),
+        h('tbody', null, list.map((q, i) => h('tr', null, h('td', null, q.label || i + 1), h('td', null, q.type === 'WORK' ? 'Belastung' : q.type === 'RECOVERY' ? 'Pause' : q.type || ''), h('td', null, fmtT(q.moving_time || q.elapsed_time)), h('td', null, km(q.distance)), h('td', null, q.average_speed ? pace(q.average_speed) : ''), h('td', null, q.average_heartrate ? Math.round(q.average_heartrate) : ''), h('td', null, q.max_heartrate || '')))))));
+    }).catch(() => {});
+  }).catch(T.catchView(el));
+};
+
+/* ---------- Fitness ---------- */
+let fitDays = 180;
+views.fitness = el => {
+  if (!icu.ok()) return rc(el, h('h1', null, 'Fitness'), T.noIcu());
+  const t = today(), from = addDays(t, -fitDays), to = addDays(t, 28);
+  const body = h('div', null, h('p', { class: 'muted' }, 'Lade …'));
+  rc(el, h('div', { class: 'spread' }, h('h1', { style: 'margin:0' }, 'Fitness'), h('div', { class: 'row' }, [[90, '3 Monate'], [180, '6 Monate'], [365, '1 Jahr']].map(([n, l]) => h('button', { class: (n === fitDays ? '' : 'ghost ') + 'mini', onclick: () => { fitDays = n; T.render(); } }, l)))), body);
+  Promise.all([icu.get('wellness', from, to), icu.get('activities', from, t)]).then(([w, ac]) => {
+    const W = w.filter(x => x.ctl != null).sort((a, b) => a.id < b.id ? -1 : 1); if (!W.length) return rc(body, h('div', { class: 'empty' }, 'Noch keine Fitnesswerte in intervals.icu.'));
+    const x = W.map(q => daysBetween(from, q.id)), ctl = W.map(q => q.ctl), atl = W.map(q => q.atl), form = W.map(q => q.ctl - q.atl);
+    const now = [...W].reverse().find(q => q.id <= t) || W[W.length - 1], f = now.ctl - now.atl;
+    const xt = []; for (let dt = T.parseD(from); T.iso(dt) <= to; dt.setDate(dt.getDate() + 1)) if (dt.getDate() === 1) xt.push([daysBetween(from, T.iso(dt)), ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'][dt.getMonth()]]);
+    const marks = [[daysBetween(from, t), 'heute', 'var(--muted)'], ...T.data.anlaesse.filter(a => a.prio === 'A' && a.von >= from && a.von <= to).map(a => [daysBetween(from, a.von), a.name.split(' ').slice(0, 2).join(' ')])];
+    const xfmt = v => fmtDs(addDays(from, v));
+    const weeks = {}; ac.forEach(a => { const k = monday(dOf(a)); const q = weeks[k] = weeks[k] || { run: 0, oth: 0, load: 0 }; if (isRun(a.type)) q.run += a.moving_time || 0; else q.oth += a.moving_time || 0; q.load += a.icu_training_load || 0; });
+    const wk = Object.keys(weeks).sort(), mxW = Math.max(1, ...wk.map(k => weeks[k].run + weeks[k].oth));
+    const bars = h('div', { style: 'display:flex;align-items:flex-end;gap:3px;height:140px' }, wk.map(k => { const q = weeks[k]; return h('div', { style: 'flex:1;max-width:34px;display:flex;flex-direction:column;justify-content:flex-end;height:100%', title: 'Woche ab ' + fmtDs(k) + ': ' + hrs(q.run + q.oth) + ' h, davon Laufen ' + hrs(q.run) + ' h, Load ' + Math.round(q.load) }, h('div', { style: `height:${q.oth / mxW * 100}%;background:var(--ride);opacity:.55` }), h('div', { style: `height:${q.run / mxW * 100}%;background:var(--run)` })); }));
+    const hrv = W.filter(q => q.id <= t && (q.restingHR || q.hrv));
+    rc(body,
+      h('div', { class: 'kpis', style: 'margin:12px 0' }, kpi(num(now.ctl), 'Fitness (CTL)', 'var(--ctl)'), kpi(num(now.atl), 'Ermüdung (ATL)', 'var(--atl)'), kpi((f > 0 ? '+' : '') + num(f), 'Form', formColor(f) || 'var(--form)'), kpi(now.rampRate != null ? (now.rampRate > 0 ? '+' : '') + num(now.rampRate, 1) : '', 'Steigerung pro Woche'), kpi(now.restingHR || '', 'Ruhepuls'), kpi(now.hrv ? num(now.hrv) : '', 'HRV')),
+      h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Fitness und Ermüdung'), legend([['var(--ctl)', 'Fitness'], ['var(--atl)', 'Ermüdung']]),
+        lineChart(x, [{ y: ctl, color: 'var(--ctl)', label: 'Fitness', w: 2.4, fill: true }, { y: atl, color: 'var(--atl)', label: 'Ermüdung', w: 1.4 }], { xticks: xt, marks, xfmt, h: 220, min: 0, label: 'Verlauf Fitness und Ermüdung' })),
+      h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Form'), h('p', { class: 'muted small' }, 'Fitness minus Ermüdung. Unter -30: hohes Risiko. -10 bis -30: Aufbau. Über +5: frisch (Wettkampf). Werte nach heute rechnen mit den geplanten Einheiten.'),
+        lineChart(x, [{ y: form, color: 'var(--form)', label: 'Form', fmt: v => (v > 0 ? '+' : '') + Math.round(v) }], { xticks: xt, marks, xfmt, h: 150, zero: 0, label: 'Verlauf Form' })),
+      h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Wochenumfang'), legend([['var(--run)', 'Laufen'], ['var(--ride)', 'Übriges']]), bars, h('div', { class: 'spread small muted' }, h('span', null, fmtDs(wk[0] || from)), h('span', null, 'max. ' + hrs(mxW) + ' h'), h('span', null, fmtDs(wk[wk.length - 1] || t)))),
+      hrv.length > 5 ? h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Ruhepuls und HRV'), legend([['#e53935', 'Ruhepuls'], ['#00897b', 'HRV']]),
+        lineChart(hrv.map(q => daysBetween(from, q.id)), [{ y: hrv.map(q => q.restingHR ?? null), color: '#e53935', label: 'Ruhepuls' }, { y: hrv.map(q => q.hrv ?? null), color: '#00897b', label: 'HRV' }], { xticks: xt, xfmt, h: 140 })) : null);
+  }).catch(T.catchView(body));
+};
+
+Object.assign(T, { latlngOf, streamOf, getStreams, lineChart, baseLayers, sportName, sportColor, dur, km, pace });
+}
