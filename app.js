@@ -734,7 +734,7 @@ views.anlaesse = el => {
 };
 
 /* ---------- Tagebuch ---------- */
-const TB_F = [{ k: 'datum', l: 'Datum', t: 'date' }, { k: 'einheit', l: 'Einheit' }, { k: 'dauer', l: 'Dauer (min)', t: 'number', min: 0 }, { k: 'rpe', l: 'Anstrengung RPE (1 bis 10)', t: 'number', min: 1, max: 10 }, { k: 'wade', l: 'Wade links (0 bis 10)', t: 'number', min: 0, max: 10 }, { k: 'knie', l: 'Knie (0 bis 10)', t: 'number', min: 0, max: 10 }, { k: 'schlaf', l: 'Schlaf (h)', t: 'number', step: '0.5', min: 0 }, { k: 'letzteSauber', l: 'Letzte Wiederholung sauber', t: 'checkbox' }, { k: 'notiz', l: 'Notiz', t: 'textarea', full: true, rows: 3 }];
+const TB_F = [{ k: 'datum', l: 'Datum', t: 'date' }, { k: 'einheit', l: 'Einheit' }, { k: 'dauer', l: 'Dauer (min)', t: 'number', min: 0 }, { k: 'rpe', l: 'Anstrengung RPE (1 bis 10)', t: 'number', min: 1, max: 10 }, { k: 'wade', l: 'Wade (0 bis 10)', t: 'number', min: 0, max: 10 }, { k: 'knie', l: 'Knie (0 bis 10)', t: 'number', min: 0, max: 10 }, { k: 'schlaf', l: 'Schlaf (h)', t: 'number', step: '0.5', min: 0 }, { k: 'letzteSauber', l: 'Letzte Wiederholung sauber', t: 'checkbox' }, { k: 'notiz', l: 'Notiz', t: 'textarea', full: true, rows: 3 }];
 views.tagebuch = el => {
   const list = [...data.tagebuch].sort((a, b) => a.datum < b.datum ? 1 : -1);
   const last = [...list].slice(0, 30).reverse();
