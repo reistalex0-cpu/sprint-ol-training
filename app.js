@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const FILE = 'trainingsapp-daten.json';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -691,10 +691,11 @@ views.anlaesse = el => {
       h('div', { class: 'small muted' }, [a.bis && a.bis !== a.von ? 'bis ' + fmtDs(a.bis) : '', a.ort, a.kategorie, a.status].filter(Boolean).join(' · ')),
       a.notiz ? h('div', { class: 'small' }, a.notiz) : null),
     h('div', { class: 'row' }, a.von >= t ? h('span', { class: 'tag prioC' }, daysBetween(t, a.von) + ' T') : null,
+      h('select', { class: 'mini', style: 'width:auto;min-height:30px;padding:2px 6px', 'aria-label': 'Stufe von ' + a.name, onchange: e => { a.prio = e.target.value; changed(); render(); toast(a.name + ': ' + a.prio + ', ' + prioInfo(a.prio).text); } }, ['A', 'B', 'C', 'Training'].map(o => h('option', { value: o, selected: a.prio === o }, o))),
       h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Anlass bearbeiten', ANL_F, a); if (v) { Object.assign(a, v); changed(); render(); } } }, 'Bearbeiten'),
       h('button', { class: 'danger mini', onclick: async () => { if (await ask('Anlass löschen?', a.name + ' wird entfernt.', 'Löschen', 'Abbrechen')) { data.anlaesse = data.anlaesse.filter(x => x !== a); changed(); render(); } } }, 'Löschen')));
   rc(el, 
-    h('div', { class: 'spread' }, h('h1', null, 'Anlässe'), h('button', { onclick: async () => { const v = await form('Neuer Anlass', ANL_F, { prio: 'C', von: t }); if (v && v.name) { data.anlaesse.push({ id: uid(), ...v, bis: v.bis || v.von }); changed(); render(); } } }, 'Anlass erfassen')),
+    h('div', { class: 'spread' }, h('h1', null, 'Anlässe'), h('span', { class: 'small muted' }, 'Version ' + VERSION), h('button', { onclick: async () => { const v = await form('Neuer Anlass', ANL_F, { prio: 'C', von: t }); if (v && v.name) { data.anlaesse.push({ id: uid(), ...v, bis: v.bis || v.von }); changed(); render(); } } }, 'Anlass erfassen')),
     h('div', { class: 'card', style: 'margin-bottom:12px' }, h('table', null, h('tbody', null, [['A', 'Saisonhöhepunkt', 'Tapering (höchstens ' + PRIO.A.tage + ' Tage vor dem Anlass)'], ['B', 'Wichtiger Wettkampf', 'Reduziertes Tapering (' + PRIO.B.tage + ' Tage)'], ['C', 'Trainingswettkampf', 'Fester Bestandteil im Plan, kein Tapering'], ['Training', 'Fixes Training (Club, Kader, Kartentraining)', 'Fester Bestandteil im Plan, kein Tapering']].map(([p, was, regel]) => h('tr', null, h('td', null, h('span', { class: 'tag prio' + p }, p)), h('td', null, was), h('td', null, regel)))))),
     h('div', { class: 'card' }, h('ul', { class: 'list' }, up.map(item))),
     past.length ? [h('h2', null, 'Vergangen'), h('div', { class: 'card' }, h('ul', { class: 'list' }, past.map(item)))] : null);
