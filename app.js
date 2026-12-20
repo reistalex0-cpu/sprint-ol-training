@@ -4,22 +4,22 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.8.1';
+const VERSION = '2.9.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
 /* ---------- App-Sperre: Schlüssel und Daten liegen mit Passwort verschlüsselt im Browser ----------
    Verfahren: PBKDF2 (SHA-256, 600'000 Runden) leitet aus dem Passwort einen AES-256-GCM-Schlüssel ab. Der Tresor «ta.vault» im
    localStorage enthält alle geschützten Einträge. Nach dem Entsperren liegen sie nur für die laufende Sitzung im sessionStorage. */
-const VKEYS = ['icuKey', 'claudeKey', 'gtoken', 'data', 'chat', 'review', 'thumbs', 'solvName', 'icuAthlete'];
+const VKEYS = ['icuKey', 'claudeKey', 'gtoken', 'data', 'chat', 'review', 'thumbs', 'solvName', 'icuAthlete', 'base'];
 const b64 = { enc: u => { const b = new Uint8Array(u); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(t); }, dec: t => Uint8Array.from(atob(t), c => c.charCodeAt(0)) };
 const vault = {
-  ITER: 600000, IDLE: 15 * 60000,
+  ITER: 2000000, IDLE: 15 * 60000,
   meta() { try { return JSON.parse(localStorage.getItem('ta.vault')); } catch { return null; } },
   get on() { return !!localStorage.getItem('ta.vault'); },
   get open() { return this.on && sessionStorage.getItem('ta.vk') != null; },
   get locked() { return this.on && !this.open; },
-  async derive(pw, salt) { const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: this.ITER }, base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']); },
+  async derive(pw, salt, iter) { const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter || this.ITER }, base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']); },
   async sessKey() { return crypto.subtle.importKey('raw', b64.dec(sessionStorage.getItem('ta.vk')), 'AES-GCM', false, ['encrypt', 'decrypt']); },
   async decrypt(key) { const m = this.meta(); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64.dec(m.iv) }, key, b64.dec(m.ct)))); },
   fill(obj) { VKEYS.forEach(k => sessionStorage.removeItem('ta.s.' + k)); for (const [k, v] of Object.entries(obj)) sessionStorage.setItem('ta.s.' + k, v); },
@@ -27,21 +27,51 @@ const vault = {
     if (!this.open) return; clearTimeout(this.t);
     const obj = {}; VKEYS.forEach(k => { const v = sessionStorage.getItem('ta.s.' + k); if (v != null) obj[k] = v; });
     const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.sessKey(), new TextEncoder().encode(JSON.stringify(obj)));
-    const m = this.meta() || {}; this.own = Date.now(); localStorage.setItem('ta.vault', JSON.stringify({ v: 1, salt: sessionStorage.getItem('ta.vsalt') || m.salt, iter: this.ITER, iv: b64.enc(iv), ct: b64.enc(ct) }));
+    const m = this.meta() || {}; this.own = Date.now(); localStorage.setItem('ta.vault', JSON.stringify({ v: 1, salt: sessionStorage.getItem('ta.vsalt') || m.salt, iter: Number(sessionStorage.getItem('ta.viter')) || m.iter || 600000, iv: b64.enc(iv), ct: b64.enc(ct) }));
   },
   touch() { clearTimeout(this.t); this.t = setTimeout(() => this.persist().catch(e => console.error(e)), 200); },
-  async unlock(pw) { const m = this.meta(), key = await this.derive(pw, b64.dec(m.salt)); const obj = await this.decrypt(key); sessionStorage.setItem('ta.vk', b64.enc(await crypto.subtle.exportKey('raw', key))); sessionStorage.setItem('ta.vsalt', m.salt); this.fill(obj); sessionStorage.setItem('ta.vseen', Date.now()); },
+  async unlock(pw) { const m = this.meta(), key = await this.derive(pw, b64.dec(m.salt), m.iter || 600000); await this.openWith(key); },
+  async openWith(key) { const m = this.meta(), obj = await this.decrypt(key); sessionStorage.setItem('ta.vk', b64.enc(await crypto.subtle.exportKey('raw', key))); sessionStorage.setItem('ta.vsalt', m.salt); sessionStorage.setItem('ta.viter', m.iter || 600000); this.fill(obj); sessionStorage.setItem('ta.vseen', Date.now()); },
+  /* Biometrie: Ein Passkey des Geräts (Fingerabdruck, Gesicht, Windows Hello) liefert über die PRF-Erweiterung von WebAuthn ein Geheimnis,
+     mit dem der Tresorschlüssel zusätzlich verschlüsselt abgelegt wird («ta.bio»). Ohne erfolgreiche Prüfung am Gerät gibt es dieses Geheimnis nicht. */
+  bio: {
+    get on() { return !!localStorage.getItem('ta.bio'); },
+    async supported() { try { return !!(window.PublicKeyCredential && crypto.subtle && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } },
+    async wrapKey(prf) { return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', prf), 'AES-GCM', false, ['encrypt', 'decrypt']); },
+    async prf(id, salt) {
+      const a = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id }], userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
+      const out = a.getClientExtensionResults().prf; if (!out || !out.results || !out.results.first) throw new Error('Dieses Gerät gibt für die biometrische Entsperrung kein Geheimnis heraus (PRF wird nicht unterstützt).');
+      return out.results.first;
+    },
+    async enroll() {
+      if (!vault.open) throw new Error('Zuerst mit der PIN entsperren.');
+      const salt = crypto.getRandomValues(new Uint8Array(32));
+      const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Trainingsportal', id: location.hostname }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Trainingsportal', displayName: 'Trainingsportal App-Sperre' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
+      const ext = c.getClientExtensionResults().prf; if (!ext || ext.enabled === false) throw new Error('Dieses Gerät unterstützt die biometrische Entsperrung für die Verschlüsselung nicht (PRF fehlt). Die PIN bleibt aktiv.');
+      const id = new Uint8Array(c.rawId), secret = ext.results && ext.results.first ? ext.results.first : await this.prf(id, salt);
+      const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.wrapKey(secret), b64.dec(sessionStorage.getItem('ta.vk')));
+      localStorage.setItem('ta.bio', JSON.stringify({ id: b64.enc(id), salt: b64.enc(salt), iv: b64.enc(iv), ct: b64.enc(ct) }));
+    },
+    async unlock() {
+      const m = JSON.parse(localStorage.getItem('ta.bio')), secret = await this.prf(b64.dec(m.id), b64.dec(m.salt));
+      const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64.dec(m.iv) }, await this.wrapKey(secret), b64.dec(m.ct));
+      await vault.openWith(await crypto.subtle.importKey('raw', raw, 'AES-GCM', true, ['encrypt', 'decrypt']));
+    },
+    off() { localStorage.removeItem('ta.bio'); }
+  },
   async enable(pw) {
     const salt = crypto.getRandomValues(new Uint8Array(16)), key = await this.derive(pw, salt), was = this.open;
     if (!was) VKEYS.forEach(k => { const v = localStorage.getItem('ta.' + k); if (v != null) sessionStorage.setItem('ta.s.' + k, v); });
-    sessionStorage.setItem('ta.vk', b64.enc(await crypto.subtle.exportKey('raw', key))); sessionStorage.setItem('ta.vsalt', b64.enc(salt)); sessionStorage.setItem('ta.vseen', Date.now());
+    sessionStorage.setItem('ta.vk', b64.enc(await crypto.subtle.exportKey('raw', key))); sessionStorage.setItem('ta.vsalt', b64.enc(salt)); sessionStorage.setItem('ta.viter', this.ITER); sessionStorage.setItem('ta.vseen', Date.now());
+    this.bio.off(); /* neuer Schlüssel: Biometrie muss neu eingerichtet werden */
     if (!was) localStorage.setItem('ta.vault', '{}');
     await this.persist(); VKEYS.forEach(k => localStorage.removeItem('ta.' + k));
   },
-  async disable() { if (!this.open) return; VKEYS.forEach(k => { const v = sessionStorage.getItem('ta.s.' + k); if (v != null) localStorage.setItem('ta.' + k, v); }); localStorage.removeItem('ta.vault'); this.clearSession(); },
-  clearSession() { ['ta.vk', 'ta.vsalt', 'ta.vseen', ...VKEYS.map(k => 'ta.s.' + k)].forEach(k => sessionStorage.removeItem(k)); },
+  async disable() { if (!this.open) return; VKEYS.forEach(k => { const v = sessionStorage.getItem('ta.s.' + k); if (v != null) localStorage.setItem('ta.' + k, v); }); localStorage.removeItem('ta.vault'); this.bio.off(); this.clearSession(); },
+  clearSession() { ['ta.vk', 'ta.vsalt', 'ta.viter', 'ta.vseen', ...VKEYS.map(k => 'ta.s.' + k)].forEach(k => sessionStorage.removeItem(k)); },
   async lock() { try { await this.persist(); } catch (e) { console.error(e); } this.clearSession(); location.reload(); },
-  reset() { localStorage.removeItem('ta.vault'); this.clearSession(); location.reload(); }
+  reset() { localStorage.removeItem('ta.vault'); this.bio.off(); this.clearSession(); location.reload(); }
 };
 /* Nach 15 Minuten im Hintergrund oder ohne Nutzung wird beim nächsten Öffnen wieder das Passwort verlangt. */
 if (vault.open && Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.clearSession();
@@ -243,7 +273,7 @@ const drive = {
     return { json: JSON.parse(await r.text()), mod: f.modifiedTime };
   },
   async remoteMod() {
-    if (!this.fileId) return '';
+    if (!this.fileId) { const f = await this.find(FILE, await this.ensureFolder()); if (!f) return ''; this.fileId = f.id; return f.modifiedTime; }
     const r = await this.req(this.api + '/' + this.fileId + '?fields=modifiedTime');
     return (await r.json()).modifiedTime;
   },
@@ -302,6 +332,37 @@ const store = {
   delFile(a, b) { return this.impl().delFile(a, b); }
 };
 let baseMod = LS.get('baseMod', null);
+/* Abgleich zwischen Geräten: «base» ist der Stand beim letzten Laden oder Speichern. Hat ein anderes Gerät inzwischen gespeichert,
+   werden beide Stände Eintrag für Eintrag und Feld für Feld zusammengeführt (Dreiwege-Abgleich), statt dass ein Gerät das andere überschreibt. */
+let base = LS.get('base', null);
+const setBase = () => { base = JSON.parse(JSON.stringify(data)); LS.set('base', base); };
+const jeq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+const mkey = x => isObj(x) ? (x.id ?? x.ab ?? x.titel ?? x.name ?? null) : null;
+const keyed = a => { if (!Array.isArray(a)) return null; const m = new Map(); for (const x of a) { const k = mkey(x); if (k == null || m.has(String(k))) return null; m.set(String(k), x); } return m; };
+function merge3(B, L, R) {
+  if (jeq(L, B)) return R; if (jeq(R, B) || jeq(L, R)) return L;
+  if (Array.isArray(L) && Array.isArray(R)) {
+    const lm = keyed(L), rm = keyed(R), bm = keyed(Array.isArray(B) ? B : []); if (!lm || !rm || !bm) return L;
+    const out = [];
+    for (const [k, r] of rm) { if (lm.has(k)) out.push(merge3(bm.get(k), lm.get(k), r)); else if (!bm.has(k) || !jeq(bm.get(k), r)) out.push(r); }
+    for (const [k, l] of lm) if (!rm.has(k) && (!bm.has(k) || !jeq(bm.get(k), l))) out.push(l);
+    return out;
+  }
+  if (isObj(L) && isObj(R)) {
+    const out = {}, b = isObj(B) ? B : {};
+    for (const k of new Set([...Object.keys(R), ...Object.keys(L)])) { const v = merge3(b[k], L[k], R[k]); if (v !== undefined) out[k] = v; }
+    return out;
+  }
+  return L;
+}
+function mergeRemote(json) {
+  const stamp = [data.aktualisiert, json.aktualisiert].filter(Boolean).sort().pop();
+  data = normalize(merge3(base, data, normalize(json))); data.aktualisiert = stamp;
+  for (const k of ['wochen']) data[k].sort((p, q) => p.ab < q.ab ? -1 : 1);
+  LS.set('data', data);
+}
+const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('dialog[open]'); };
 
 async function connect() {
   try {
@@ -325,13 +386,15 @@ async function load(interactive) {
       if (data.anlaesse.length || data.plan.length) await save();
       return;
     }
-    if (dirty && baseMod != null && String(r.mod) !== String(baseMod)) {
-      const keep = await ask('Zwei Versionen gefunden', 'Die Datei im Speicher wurde seit dem letzten Abgleich geändert (' + new Date(r.json.aktualisiert || r.mod).toLocaleString('de-CH') + '). Auf diesem Gerät gibt es ungespeicherte Änderungen.', 'Meine Änderungen speichern', 'Version aus dem Speicher laden');
-      if (keep) { await save(true); return; }
+    if (dirty) {
+      /* lokale Änderungen offen: nie überschreiben, sondern zusammenführen und speichern */
+      if (String(r.mod) !== String(baseMod)) { mergeRemote(r.json); baseMod = r.mod; LS.set('baseMod', baseMod); render(); }
+      await save(true); return;
     }
+    const same = jeq(data, r.json);
     data = normalize(r.json); baseMod = r.mod; LS.set('baseMod', baseMod);
-    LS.set('data', data); dirty = false; LS.set('dirty', false);
-    render();
+    LS.set('data', data); LS.set('dirty', false); setBase();
+    if (!same) render();
   } catch (e) { toast('Laden fehlgeschlagen: ' + e.message, 5000); }
   updateSync();
 }
@@ -339,21 +402,22 @@ async function load(interactive) {
 let saving = false, lastSave = '';
 async function save(force) {
   if (!store.ready()) { updateSync(); if (force === 'button') connect(); return; }
-  if (saving) return; saving = true; setSync('Speichere …');
+  if (saving) return; saving = true; setSync('Speichere …'); let merged = false;
   try {
     const impl = store.impl();
-    if (!force && baseMod != null) {
+    if (force !== true && baseMod != null) {
       const rm = await impl.remoteMod();
       if (rm && String(rm) !== String(baseMod)) {
-        saving = false;
-        const keep = await ask('Datei wurde anderswo geändert', 'Seit Ihrem letzten Laden wurde die Datendatei auf einem anderen Gerät gespeichert.', 'Meine Version speichern', 'Andere Version laden');
-        if (keep) return save(true);
-        dirty = false; return load();
+        const r = await impl.read();
+        if (r) { mergeRemote(r.json); merged = true; }
       }
     }
-    await impl.write(JSON.stringify(data, null, 1));
-    baseMod = impl.lastMod; LS.set('baseMod', baseMod);
-    dirty = false; LS.set('dirty', false); lastSave = new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+    const sent = JSON.stringify(data, null, 1);
+    await impl.write(sent);
+    baseMod = impl.lastMod; LS.set('baseMod', baseMod); base = JSON.parse(sent); LS.set('base', base);
+    if (JSON.stringify(data, null, 1) === sent) { dirty = false; LS.set('dirty', false); }
+    if (merged) { toast('Änderungen vom anderen Gerät übernommen', 4000); if (!typing()) render(); }
+    lastSave = new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
   } catch (e) { toast('Speichern fehlgeschlagen: ' + e.message, 5000); }
   saving = false; updateSync();
 }
@@ -950,21 +1014,30 @@ views.einstellungen = el => {
         h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => { LS.set('claudeKey', ck.value.trim()); toast('Schlüssel gespeichert'); } }, 'Speichern'), h('button', { class: 'ghost', onclick: () => { LS.del('claudeKey'); ck.value = ''; toast('Schlüssel entfernt'); } }, 'Schlüssel entfernen')));
     })(),
     (() => {
-      const p1 = h('input', { type: 'password', autocomplete: 'new-password', id: 'lock_p1', placeholder: 'mindestens 10 Zeichen' }), p2 = h('input', { type: 'password', autocomplete: 'new-password', id: 'lock_p2' });
+      const p1 = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'new-password', id: 'lock_p1', placeholder: 'mindestens 6 Ziffern' }), p2 = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'new-password', id: 'lock_p2' });
       const setPw = async () => {
-        if (p1.value.length < 10) { toast('Das Passwort braucht mindestens 10 Zeichen.'); return; }
+        if (p1.value.length < 6) { toast('Die PIN braucht mindestens 6 Zeichen.'); return; }
+        if (/^(\d)\1+$/.test(p1.value) || '01234567890123456789'.includes(p1.value) || '98765432109876543210'.includes(p1.value)) { toast('Diese PIN ist zu einfach (gleiche oder fortlaufende Ziffern).', 5000); return; }
         if (p1.value !== p2.value) { toast('Die beiden Eingaben stimmen nicht überein.'); return; }
         if (!crypto.subtle) { toast('Dieser Browser unterstützt die Verschlüsselung nicht.'); return; }
         if (dirty && store.ready()) await save();
-        try { const was = vault.on; await vault.enable(p1.value); toast(was ? 'Passwort geändert' : 'App-Sperre eingeschaltet', 4000); render(); } catch (e) { console.error(e); toast('Die Sperre konnte nicht eingerichtet werden: ' + e.message, 6000); }
+        toast('Wird verschlüsselt …', 8000);
+        try { const was = vault.on; await vault.enable(p1.value); toast(was ? 'PIN geändert. Fingerabdruck oder Gesicht bitte neu einrichten.' : 'App-Sperre eingeschaltet', 5000); render(); } catch (e) { console.error(e); toast('Die Sperre konnte nicht eingerichtet werden: ' + e.message, 6000); }
       };
+      const bioRow = h('div', { style: 'margin-top:14px' });
+      if (vault.on) vault.bio.supported().then(ok => rc(bioRow, h('b', null, 'Fingerabdruck oder Gesicht'),
+        h('p', { class: 'muted small', style: 'margin:4px 0 8px' }, vault.bio.on ? 'Eingerichtet. Auf dem Sperrbildschirm entsperren Sie mit Fingerabdruck, Gesicht oder Windows Hello. Die PIN bleibt als Rückfall.' : ok ? 'Entsperren mit Fingerabdruck, Gesicht oder Windows Hello statt PIN. Das Gerät legt dafür einen Passkey an. Die PIN bleibt als Rückfall.' : 'Auf diesem Gerät oder in diesem Browser steht keine biometrische Prüfung zur Verfügung. Es gilt die PIN.'),
+        vault.bio.on ? h('button', { class: 'ghost', onclick: () => { vault.bio.off(); toast('Biometrische Entsperrung entfernt'); render(); } }, 'Biometrie entfernen')
+          : ok ? h('button', { id: 'bio_on', onclick: async () => { try { await vault.bio.enroll(); toast('Biometrische Entsperrung eingerichtet', 4000); render(); } catch (e) { console.warn(e); toast(e.name === 'NotAllowedError' ? 'Abgebrochen.' : e.message, 7000); } } }, 'Fingerabdruck oder Gesicht einrichten') : null));
       return h('section', { class: 'card', style: 'margin-top:16px' }, h('h2', { style: 'margin-top:0' }, 'App-Sperre'),
-        h('p', { class: 'muted small' }, vault.on ? 'Eingeschaltet. Die Schlüssel für Claude und intervals.icu, die Google-Anmeldung, die lokale Kopie Ihrer Daten und der Chat-Verlauf liegen auf diesem Gerät verschlüsselt (AES-256). Das Passwort wird beim Öffnen und nach 15 Minuten ohne Nutzung verlangt.' : 'Ausgeschaltet. Mit der Sperre liegen die Schlüssel für Claude und intervals.icu, die lokale Kopie Ihrer Daten und der Chat-Verlauf auf diesem Gerät verschlüsselt. Das Passwort wird beim Öffnen und nach 15 Minuten ohne Nutzung verlangt. Es wird nirgends gespeichert und lässt sich nicht wiederherstellen.'),
-        h('div', { class: 'grid2' }, h('label', null, vault.on ? 'Neues Passwort' : 'Passwort', p1), h('label', null, 'Passwort wiederholen', p2)),
-        h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: setPw }, vault.on ? 'Passwort ändern' : 'Sperre einschalten'),
+        h('p', { class: 'muted small' }, (vault.on ? 'Eingeschaltet. ' : 'Ausgeschaltet. Mit der Sperre liegen ') + (vault.on ? 'Die Schlüssel für Claude und intervals.icu, die Google-Anmeldung, die lokale Kopie Ihrer Daten und der Chat-Verlauf liegen auf diesem Gerät verschlüsselt (AES-256).' : 'die Schlüssel für Claude und intervals.icu, die lokale Kopie Ihrer Daten und der Chat-Verlauf auf diesem Gerät verschlüsselt (AES-256).') + ' Entsperrt wird beim Öffnen und nach 15 Minuten ohne Nutzung, mit PIN oder mit Fingerabdruck oder Gesicht. Die PIN wird nirgends gespeichert und lässt sich nicht wiederherstellen.'),
+        h('div', { class: 'grid2' }, h('label', null, vault.on ? 'Neue PIN' : 'PIN', p1), h('label', null, 'PIN wiederholen', p2)),
+        h('p', { class: 'muted small', style: 'margin:6px 0 0' }, 'Je länger die PIN, desto besser der Schutz. Empfohlen sind 8 Ziffern oder mehr. Buchstaben sind ebenfalls erlaubt.'),
+        h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: setPw }, vault.on ? 'PIN ändern' : 'Sperre einschalten'),
           vault.on ? h('button', { class: 'ghost', onclick: () => vault.lock() }, 'Jetzt sperren') : null,
           vault.on ? h('button', { class: 'danger', onclick: async () => { if (await ask('Sperre ausschalten?', 'Schlüssel und Daten liegen danach wieder unverschlüsselt im Browser dieses Geräts.', 'Ausschalten', 'Abbrechen')) { await vault.disable(); toast('App-Sperre ausgeschaltet'); render(); } } }, 'Sperre ausschalten') : null),
-        h('p', { class: 'muted small', style: 'margin-top:10px' }, 'Die Sperre gilt pro Gerät und Browser. Richten Sie sie am Handy und am PC je einmal ein. Die Daten im Speicherordner auf Google Drive sind durch Ihr Google-Konto geschützt, nicht durch dieses Passwort.'));
+        bioRow,
+        h('p', { class: 'muted small', style: 'margin-top:10px' }, 'Die Sperre gilt pro Gerät und Browser. Richten Sie sie am Handy und am PC je einmal ein. Die Daten im Speicherordner auf Google Drive sind durch Ihr Google-Konto geschützt, nicht durch diese PIN.'));
     })(),
     h('section', { class: 'card', style: 'margin-top:16px' }, h('h2', { style: 'margin-top:0' }, 'Daten'),
       h('div', { class: 'row' },
@@ -1008,6 +1081,14 @@ document.addEventListener('click', e => {
   (isDrive ? drive.connect() : folder.regrant()).then(async () => { if (!store.ready()) return; if (dirty) await save(); else await load(); updateSync(); }).catch(() => updateSync());
 }, true);
 setInterval(() => { if (dirty && store.ready() && !saving) save(); updateSync(); }, 30000);
+/* Änderungen anderer Geräte laufend abholen, solange das Fenster sichtbar ist */
+let polling = false;
+setInterval(async () => {
+  if (polling || saving || dirty || !store.ready() || document.visibilityState !== 'visible' || typing() || vault.locked) return;
+  polling = true;
+  try { const rm = await store.impl().remoteMod(); if (rm && String(rm) !== String(baseMod) && !dirty && !typing()) await load(); } catch (e) { /* nächster Versuch */ }
+  polling = false;
+}, 20000);
 
 window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, steps, stepItems, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, nextRaces, TEMPLATES, VERSION, PRIO, prioInfo, taperAt };
 
@@ -1018,15 +1099,17 @@ function labelCells(root) {
 /* Sperrbildschirm */
 function lockScreen() {
   document.querySelector('.app').hidden = true; $('#tabs').hidden = true;
-  const pw = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Passwort', placeholder: 'Passwort', style: 'font-size:17px' });
+  const pw = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'current-password', 'aria-label': 'PIN', placeholder: 'PIN', style: 'font-size:20px;letter-spacing:.15em;text-align:center' });
+  const bioGo = async () => { err.textContent = 'Bitte am Gerät bestätigen …'; try { await vault.bio.unlock(); location.reload(); } catch (e) { console.warn(e); err.textContent = e.name === 'NotAllowedError' ? 'Abgebrochen. Bitte erneut versuchen oder die PIN eingeben.' : 'Biometrische Entsperrung nicht möglich. Bitte die PIN eingeben.'; } };
+  const bioBtn = vault.bio.on ? h('button', { type: 'button', style: 'width:100%;min-height:48px;margin-bottom:14px', onclick: bioGo }, 'Mit Fingerabdruck oder Gesicht entsperren') : null;
   const err = h('p', { class: 'small', style: 'color:var(--bad);min-height:1.4em;margin:8px 0 0' });
-  const btn = h('button', { type: 'submit', style: 'width:100%;margin-top:10px;min-height:44px' }, 'Entsperren');
+  const btn = h('button', { type: 'submit', class: vault.bio.on ? 'ghost' : null, style: 'width:100%;margin-top:10px;min-height:44px' }, 'Mit PIN entsperren');
   const box = h('div', { class: 'lockscreen' }, h('form', { class: 'card', onsubmit: async e => {
     e.preventDefault(); if (!pw.value) return; btn.disabled = true; err.textContent = 'Wird geprüft …';
-    try { await vault.unlock(pw.value); location.reload(); } catch { err.textContent = 'Das Passwort stimmt nicht.'; btn.disabled = false; pw.select(); }
-  } }, h('h1', { style: 'margin-top:0' }, 'Trainingsportal'), h('p', { class: 'muted' }, 'Die App ist gesperrt. Schlüssel und Daten auf diesem Gerät sind verschlüsselt.'), pw, btn, err,
-    h('p', { class: 'small muted', style: 'margin-top:16px' }, 'Passwort vergessen? ', h('button', { type: 'button', class: 'ghost mini', onclick: async () => { if (await ask('Sperre zurücksetzen?', 'Die verschlüsselten Schlüssel (Claude, intervals.icu) und die lokale Kopie der Daten auf diesem Gerät werden gelöscht. Ihre Daten im Speicherordner auf Google Drive bleiben erhalten. Sie müssen die Schlüssel danach neu eintragen.', 'Zurücksetzen', 'Abbrechen')) vault.reset(); } }, 'Sperre zurücksetzen'))));
-  document.body.append(box); pw.focus();
+    try { await vault.unlock(pw.value); location.reload(); } catch { err.textContent = 'Die PIN stimmt nicht.'; btn.disabled = false; pw.select(); }
+  } }, h('h1', { style: 'margin-top:0' }, 'Trainingsportal'), h('p', { class: 'muted' }, 'Die App ist gesperrt. Schlüssel und Daten auf diesem Gerät sind verschlüsselt.'), bioBtn, pw, btn, err,
+    h('p', { class: 'small muted', style: 'margin-top:16px' }, 'PIN vergessen? ', h('button', { type: 'button', class: 'ghost mini', onclick: async () => { if (await ask('Sperre zurücksetzen?', 'Die verschlüsselten Schlüssel (Claude, intervals.icu) und die lokale Kopie der Daten auf diesem Gerät werden gelöscht. Ihre Daten im Speicherordner auf Google Drive bleiben erhalten. Sie müssen die Schlüssel danach neu eintragen.', 'Zurücksetzen', 'Abbrechen')) vault.reset(); } }, 'Sperre zurücksetzen'))));
+  document.body.append(box); if (bioBtn) bioBtn.focus(); else pw.focus();
 }
 addEventListener('DOMContentLoaded', async () => {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
