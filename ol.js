@@ -259,7 +259,7 @@ T.olExtra = (r, drawLegs) => {
       await kSet(r.id, blob);
       let where = 'auf diesem Gerät';
       if (store.ready()) { try { await store.putFile('karten', r.id + '.jpg', blob); where = 'im Speicherordner (Unterordner «karten»)'; } catch (e) { toast('Ablage im Speicherordner fehlgeschlagen: ' + e.message, 6000); } }
-      r.karte = { w: cv.width, h: cv.height, name: f.name, imOrdner: where !== 'auf diesem Gerät' }; T.changed();
+      r.karte = { w: cv.width, h: cv.height, name: f.name, imOrdner: where !== 'auf diesem Gerät', v: Date.now() }; await kSet(r.id + ':v', r.karte.v); T.changed();
       if (imgUrl) URL.revokeObjectURL(imgUrl); imgUrl = URL.createObjectURL(blob);
       initMap(); drawTools(); toast('Karte gespeichert ' + where + (pages > 1 ? '. Verwendet wird Seite 1 von ' + pages + '.' : '.'), 6000);
     } catch (e) { console.error(e); toast('Die Datei konnte nicht gelesen werden: ' + e.message, 6000); }
@@ -279,7 +279,7 @@ T.olExtra = (r, drawLegs) => {
       r.bahn = r.bahn.map(turn); r.ref.forEach(q => { q.img = turn(q.img); }); if (pend) pend = turn(pend);
       await kSet(r.id, blob); let inStore = false;
       if (store.ready()) { try { await store.putFile('karten', r.id + '.jpg', blob); inStore = true; } catch (e) { toast('Ablage im Speicherordner fehlgeschlagen: ' + e.message, 6000); } }
-      r.karte = { ...r.karte, w: h0, h: w0, imOrdner: inStore }; T.changed();
+      r.karte = { ...r.karte, w: h0, h: w0, imOrdner: inStore, v: Date.now() }; await kSet(r.id + ':v', r.karte.v); T.changed();
       URL.revokeObjectURL(imgUrl); imgUrl = URL.createObjectURL(blob);
       initMap(); drawTools();
     } catch (e) { console.error(e); toast('Das Bild konnte nicht gedreht werden: ' + e.message, 6000); }
@@ -362,8 +362,18 @@ T.olExtra = (r, drawLegs) => {
 
   (async () => {
     let blob = r.karte ? await kGet(r.id) : null;
-    const fetchMap = async () => { if (!r.karte || !store.ready()) return null; try { const b = await store.getFile('karten', r.id + '.jpg'); if (b) kSet(r.id, b); return b; } catch { return null; } };
-    if (!blob) blob = await fetchMap();
+    const fetchMap = async () => { if (!r.karte || !store.ready()) return null; try { const b = await store.getFile('karten', r.id + '.jpg'); if (b) { kSet(r.id, b); kSet(r.id + ':v', r.karte.v || 0); } return b; } catch { return null; } };
+    /* Das Bild wurde auf einem anderen Gerät gedreht oder ersetzt: der lokale Zwischenspeicher ist veraltet (andere Masse oder anderer Stand). */
+    if (blob && r.karte.imOrdner) {
+      let dims = false;
+      try { const bm = await createImageBitmap(blob); dims = bm.width !== r.karte.w || bm.height !== r.karte.h; bm.close(); } catch { /* Bild nicht prüfbar */ }
+      /* ohne lokalen Stand (Bilder aus älteren Versionen) einmalig aus dem Speicherordner neu holen */
+      if (dims || (await kGet(r.id + ':v')) !== (r.karte.v || 0)) {
+        const fresh = await fetchMap();
+        if (fresh) blob = fresh; else if (dims) blob = null;
+        else { const swap = async () => { removeEventListener('ta-store-ready', swap); if (!sec.isConnected) return; const b = await fetchMap(); if (b) { if (imgUrl) URL.revokeObjectURL(imgUrl); imgUrl = URL.createObjectURL(b); initMap(); drawTools(); } }; addEventListener('ta-store-ready', swap); }
+      }
+    }
     const missing = () => { status.textContent = store.ready() ? 'Das Kartenbild wurde auf einem anderen Gerät hochgeladen und ist noch nicht im Speicherordner. Öffnen Sie das Trainingsportal auf jenem Gerät und warten Sie, bis «Automatisch gespeichert» erscheint. Das Bild wird dann übertragen und erscheint hier nach dem Neuladen.' : 'Das Kartenbild wird geladen, sobald der Speicher verbunden ist (oben auf «Verbinden» tippen).'; };
     if (r.karte && !blob) {
       missing();
