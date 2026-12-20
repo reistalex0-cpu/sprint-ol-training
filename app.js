@@ -4,14 +4,51 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.7.1';
+const VERSION = '2.8.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
+/* ---------- App-Sperre: Schlüssel und Daten liegen mit Passwort verschlüsselt im Browser ----------
+   Verfahren: PBKDF2 (SHA-256, 600'000 Runden) leitet aus dem Passwort einen AES-256-GCM-Schlüssel ab. Der Tresor «ta.vault» im
+   localStorage enthält alle geschützten Einträge. Nach dem Entsperren liegen sie nur für die laufende Sitzung im sessionStorage. */
+const VKEYS = ['icuKey', 'claudeKey', 'gtoken', 'data', 'chat', 'review', 'thumbs', 'solvName', 'icuAthlete'];
+const b64 = { enc: u => { const b = new Uint8Array(u); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(t); }, dec: t => Uint8Array.from(atob(t), c => c.charCodeAt(0)) };
+const vault = {
+  ITER: 600000, IDLE: 15 * 60000,
+  meta() { try { return JSON.parse(localStorage.getItem('ta.vault')); } catch { return null; } },
+  get on() { return !!localStorage.getItem('ta.vault'); },
+  get open() { return this.on && sessionStorage.getItem('ta.vk') != null; },
+  get locked() { return this.on && !this.open; },
+  async derive(pw, salt) { const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: this.ITER }, base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']); },
+  async sessKey() { return crypto.subtle.importKey('raw', b64.dec(sessionStorage.getItem('ta.vk')), 'AES-GCM', false, ['encrypt', 'decrypt']); },
+  async decrypt(key) { const m = this.meta(); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64.dec(m.iv) }, key, b64.dec(m.ct)))); },
+  fill(obj) { VKEYS.forEach(k => sessionStorage.removeItem('ta.s.' + k)); for (const [k, v] of Object.entries(obj)) sessionStorage.setItem('ta.s.' + k, v); },
+  async persist() {
+    if (!this.open) return; clearTimeout(this.t);
+    const obj = {}; VKEYS.forEach(k => { const v = sessionStorage.getItem('ta.s.' + k); if (v != null) obj[k] = v; });
+    const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.sessKey(), new TextEncoder().encode(JSON.stringify(obj)));
+    const m = this.meta() || {}; this.own = Date.now(); localStorage.setItem('ta.vault', JSON.stringify({ v: 1, salt: sessionStorage.getItem('ta.vsalt') || m.salt, iter: this.ITER, iv: b64.enc(iv), ct: b64.enc(ct) }));
+  },
+  touch() { clearTimeout(this.t); this.t = setTimeout(() => this.persist().catch(e => console.error(e)), 200); },
+  async unlock(pw) { const m = this.meta(), key = await this.derive(pw, b64.dec(m.salt)); const obj = await this.decrypt(key); sessionStorage.setItem('ta.vk', b64.enc(await crypto.subtle.exportKey('raw', key))); sessionStorage.setItem('ta.vsalt', m.salt); this.fill(obj); sessionStorage.setItem('ta.vseen', Date.now()); },
+  async enable(pw) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), key = await this.derive(pw, salt), was = this.open;
+    if (!was) VKEYS.forEach(k => { const v = localStorage.getItem('ta.' + k); if (v != null) sessionStorage.setItem('ta.s.' + k, v); });
+    sessionStorage.setItem('ta.vk', b64.enc(await crypto.subtle.exportKey('raw', key))); sessionStorage.setItem('ta.vsalt', b64.enc(salt)); sessionStorage.setItem('ta.vseen', Date.now());
+    if (!was) localStorage.setItem('ta.vault', '{}');
+    await this.persist(); VKEYS.forEach(k => localStorage.removeItem('ta.' + k));
+  },
+  async disable() { if (!this.open) return; VKEYS.forEach(k => { const v = sessionStorage.getItem('ta.s.' + k); if (v != null) localStorage.setItem('ta.' + k, v); }); localStorage.removeItem('ta.vault'); this.clearSession(); },
+  clearSession() { ['ta.vk', 'ta.vsalt', 'ta.vseen', ...VKEYS.map(k => 'ta.s.' + k)].forEach(k => sessionStorage.removeItem(k)); },
+  async lock() { try { await this.persist(); } catch (e) { console.error(e); } this.clearSession(); location.reload(); },
+  reset() { localStorage.removeItem('ta.vault'); this.clearSession(); location.reload(); }
+};
+/* Nach 15 Minuten im Hintergrund oder ohne Nutzung wird beim nächsten Öffnen wieder das Passwort verlangt. */
+if (vault.open && Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.clearSession();
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('ta.' + k, JSON.stringify(v)); } catch {} },
-  del(k) { try { localStorage.removeItem('ta.' + k); } catch {} }
+  get(k, d) { try { const sec = vault.on && VKEYS.includes(k); if (sec && !vault.open) return d; const v = sec ? sessionStorage.getItem('ta.s.' + k) : localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { if (vault.on && VKEYS.includes(k)) { if (!vault.open) return; sessionStorage.setItem('ta.s.' + k, JSON.stringify(v)); vault.touch(); } else localStorage.setItem('ta.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { if (vault.on && VKEYS.includes(k)) { if (!vault.open) return; sessionStorage.removeItem('ta.s.' + k); vault.touch(); } else localStorage.removeItem('ta.' + k); } catch {} }
 };
 
 /* ---------- Hilfen ---------- */
@@ -912,6 +949,23 @@ views.einstellungen = el => {
         h('label', { style: 'display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink)' }, h('input', { type: 'checkbox', id: 'set_review', style: 'width:auto;min-height:24px', checked: LS.get('reviewAuto', true) !== false, onchange: e => LS.set('reviewAuto', e.target.checked) }), 'Absolvierte Einheiten automatisch prüfen (beim Öffnen der Startseite, höchstens einmal pro Tag und nur bei neuen Einheiten)'),
         h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => { LS.set('claudeKey', ck.value.trim()); toast('Schlüssel gespeichert'); } }, 'Speichern'), h('button', { class: 'ghost', onclick: () => { LS.del('claudeKey'); ck.value = ''; toast('Schlüssel entfernt'); } }, 'Schlüssel entfernen')));
     })(),
+    (() => {
+      const p1 = h('input', { type: 'password', autocomplete: 'new-password', id: 'lock_p1', placeholder: 'mindestens 10 Zeichen' }), p2 = h('input', { type: 'password', autocomplete: 'new-password', id: 'lock_p2' });
+      const setPw = async () => {
+        if (p1.value.length < 10) { toast('Das Passwort braucht mindestens 10 Zeichen.'); return; }
+        if (p1.value !== p2.value) { toast('Die beiden Eingaben stimmen nicht überein.'); return; }
+        if (!crypto.subtle) { toast('Dieser Browser unterstützt die Verschlüsselung nicht.'); return; }
+        if (dirty && store.ready()) await save();
+        try { const was = vault.on; await vault.enable(p1.value); toast(was ? 'Passwort geändert' : 'App-Sperre eingeschaltet', 4000); render(); } catch (e) { console.error(e); toast('Die Sperre konnte nicht eingerichtet werden: ' + e.message, 6000); }
+      };
+      return h('section', { class: 'card', style: 'margin-top:16px' }, h('h2', { style: 'margin-top:0' }, 'App-Sperre'),
+        h('p', { class: 'muted small' }, vault.on ? 'Eingeschaltet. Die Schlüssel für Claude und intervals.icu, die Google-Anmeldung, die lokale Kopie Ihrer Daten und der Chat-Verlauf liegen auf diesem Gerät verschlüsselt (AES-256). Das Passwort wird beim Öffnen und nach 15 Minuten ohne Nutzung verlangt.' : 'Ausgeschaltet. Mit der Sperre liegen die Schlüssel für Claude und intervals.icu, die lokale Kopie Ihrer Daten und der Chat-Verlauf auf diesem Gerät verschlüsselt. Das Passwort wird beim Öffnen und nach 15 Minuten ohne Nutzung verlangt. Es wird nirgends gespeichert und lässt sich nicht wiederherstellen.'),
+        h('div', { class: 'grid2' }, h('label', null, vault.on ? 'Neues Passwort' : 'Passwort', p1), h('label', null, 'Passwort wiederholen', p2)),
+        h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: setPw }, vault.on ? 'Passwort ändern' : 'Sperre einschalten'),
+          vault.on ? h('button', { class: 'ghost', onclick: () => vault.lock() }, 'Jetzt sperren') : null,
+          vault.on ? h('button', { class: 'danger', onclick: async () => { if (await ask('Sperre ausschalten?', 'Schlüssel und Daten liegen danach wieder unverschlüsselt im Browser dieses Geräts.', 'Ausschalten', 'Abbrechen')) { await vault.disable(); toast('App-Sperre ausgeschaltet'); render(); } } }, 'Sperre ausschalten') : null),
+        h('p', { class: 'muted small', style: 'margin-top:10px' }, 'Die Sperre gilt pro Gerät und Browser. Richten Sie sie am Handy und am PC je einmal ein. Die Daten im Speicherordner auf Google Drive sind durch Ihr Google-Konto geschützt, nicht durch dieses Passwort.'));
+    })(),
     h('section', { class: 'card', style: 'margin-top:16px' }, h('h2', { style: 'margin-top:0' }, 'Daten'),
       h('div', { class: 'row' },
         h('button', { class: 'ghost', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })), download: 'trainingsapp-export_' + today() + '.json' }); document.body.append(a); a.click(); a.remove(); } }, 'Export als JSON'),
@@ -961,7 +1015,30 @@ window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS,
 function labelCells(root) {
   root.querySelectorAll('table.stack').forEach(t => { const hd = [...t.querySelectorAll('thead th')].map(x => x.textContent); t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (hd[i] && !td.dataset.l) td.dataset.l = hd[i]; })); });
 }
+/* Sperrbildschirm */
+function lockScreen() {
+  document.querySelector('.app').hidden = true; $('#tabs').hidden = true;
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Passwort', placeholder: 'Passwort', style: 'font-size:17px' });
+  const err = h('p', { class: 'small', style: 'color:var(--bad);min-height:1.4em;margin:8px 0 0' });
+  const btn = h('button', { type: 'submit', style: 'width:100%;margin-top:10px;min-height:44px' }, 'Entsperren');
+  const box = h('div', { class: 'lockscreen' }, h('form', { class: 'card', onsubmit: async e => {
+    e.preventDefault(); if (!pw.value) return; btn.disabled = true; err.textContent = 'Wird geprüft …';
+    try { await vault.unlock(pw.value); location.reload(); } catch { err.textContent = 'Das Passwort stimmt nicht.'; btn.disabled = false; pw.select(); }
+  } }, h('h1', { style: 'margin-top:0' }, 'Trainingsportal'), h('p', { class: 'muted' }, 'Die App ist gesperrt. Schlüssel und Daten auf diesem Gerät sind verschlüsselt.'), pw, btn, err,
+    h('p', { class: 'small muted', style: 'margin-top:16px' }, 'Passwort vergessen? ', h('button', { type: 'button', class: 'ghost mini', onclick: async () => { if (await ask('Sperre zurücksetzen?', 'Die verschlüsselten Schlüssel (Claude, intervals.icu) und die lokale Kopie der Daten auf diesem Gerät werden gelöscht. Ihre Daten im Speicherordner auf Google Drive bleiben erhalten. Sie müssen die Schlüssel danach neu eintragen.', 'Zurücksetzen', 'Abbrechen')) vault.reset(); } }, 'Sperre zurücksetzen'))));
+  document.body.append(box); pw.focus();
+}
 addEventListener('DOMContentLoaded', async () => {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (vault.locked) { lockScreen(); return; }
+  if (vault.open) {
+    const seen = () => sessionStorage.setItem('ta.vseen', Date.now());
+    seen(); addEventListener('pointerdown', seen, true); addEventListener('keydown', seen, true);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') vault.persist().catch(() => {}); else if (Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.lock(); else seen(); });
+    setInterval(() => { if (Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.lock(); }, 60000);
+    /* Anderes Fenster hat den Tresor geändert: Stand übernehmen */
+    addEventListener('storage', async e => { if (e.key !== 'ta.vault' || Date.now() - (vault.own || 0) < 3000) return; if (!e.newValue) { vault.clearSession(); location.reload(); return; } try { vault.fill(await vault.decrypt(await vault.sessKey())); if (!dirty) location.reload(); } catch { vault.clearSession(); location.reload(); } });
+  }
   new MutationObserver(() => labelCells($('#view'))).observe($('#view'), { childList: true, subtree: true });
   if (store.kind() === 'folder' && folder.supported()) await folder.init();
   if ((store.kind() === 'drive' && LS.get('clientId', '')) || folder.dir) LS.set('autoConnect', true);
@@ -971,6 +1048,5 @@ addEventListener('DOMContentLoaded', async () => {
     toast('Willkommen. Bitte unter Einstellungen den Speicherort wählen.', 6000);
     if (!location.hash) location.hash = 'einstellungen';
   }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 });
 }
