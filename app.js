@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.5.2';
+const VERSION = '2.6.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -592,14 +592,15 @@ function olCalc(r) {
 }
 function olStats(runs) {
   const by = {}; let pct = 0, stamp = 0, errs = 0;
-  runs.forEach(r => { const c = olCalc(r); pct += c.lossPct; errs += c.nErr; for (const [k, v] of Object.entries(c.byType)) by[k] = (by[k] || 0) + v; if (r.stempelProblem || (r.posten || []).some(p => p.fehler === 'Stempel nicht quittiert')) stamp++; });
+  let nPct = 0;
+  runs.forEach(r => { const c = olCalc(r); if ((r.posten || []).some(p => p.best)) { pct += c.lossPct; nPct++; } errs += c.nErr; for (const [k, v] of Object.entries(c.byType)) by[k] = (by[k] || 0) + v; if (r.stempelProblem || (r.posten || []).some(p => p.fehler === 'Stempel nicht quittiert')) stamp++; });
   const top = Object.entries(by).filter(([k]) => k !== 'nicht zugeordnet').sort((a, b) => b[1] - a[1])[0];
-  return { by, avgPct: runs.length ? pct / runs.length : 0, stamp, errs, topType: top && top[0] };
+  return { by, avgPct: nPct ? pct / nPct : 0, stamp, errs, topType: top && top[0] };
 }
 views.ol = el => {
   const runs = [...data.ollaeufe].sort((a, b) => a.datum < b.datum ? 1 : -1);
   const st = olStats(runs);
-  const head = h('div', { class: 'spread' }, h('h1', null, 'OL-Auswertung'), h('button', { onclick: () => { const r = { id: uid(), datum: today(), anlass: '', disziplin: 'Sprint', posten: [] }; data.ollaeufe.push(r); changed(); location.hash = 'ol-' + r.id; } }, 'Lauf erfassen'));
+  const head = h('div', { class: 'spread' }, h('h1', null, 'OL-Auswertung'), h('div', { class: 'row' }, h('button', { class: 'ghost', onclick: () => { const r = { id: uid(), datum: today(), anlass: '', art: 'Training', disziplin: 'Training Wald', posten: [] }; data.ollaeufe.push(r); changed(); location.hash = 'ol-' + r.id; } }, 'Training erfassen'), h('button', { onclick: () => { const r = { id: uid(), datum: today(), anlass: '', art: 'Wettkampf', disziplin: 'Sprint', posten: [] }; data.ollaeufe.push(r); changed(); location.hash = 'ol-' + r.id; } }, 'Wettkampf erfassen')));
   if (!runs.length) { rc(el, head, h('div', { class: 'empty' }, 'Noch keine Läufe. Erfassen Sie Wettkämpfe und OL-Trainings mit Zwischenzeiten, dann zeigt die App Zeitverlust pro Posten, Fehlerarten und den Verlauf.')); return; }
   const maxT = Math.max(1, ...Object.values(st.by));
   const kpis = h('div', { class: 'kpis', style: 'grid-template-columns:repeat(auto-fit,minmax(140px,1fr))' },
@@ -612,20 +613,24 @@ views.ol = el => {
   const byD = {}; runs.forEach(r => { if (r.km && r.laufzeit) { const k = r.disziplin; (byD[k] = byD[k] || []).push(parseT(r.laufzeit) / 60 / r.km); } });
   const kmL = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'km-Leistung nach Disziplin'), Object.keys(byD).length ? h('table', null, h('tbody', null, Object.entries(byD).map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, fmtT(v.reduce((a, b) => a + b, 0) / v.length * 60) + ' min/km'), h('td', { class: 'muted' }, v.length + ' Läufe'))))) : h('p', { class: 'muted' }, 'Laufzeit und Bahnlänge erfassen.'));
   const tbl = h('table', { class: 'stack' }, h('thead', null, h('tr', null, ['Datum', 'Anlass', 'Disziplin', 'Zeit', 'Rang', 'Verlust', 'Hauptfehler'].map(x => h('th', null, x)))),
-    h('tbody', null, runs.map(r => { const c = olCalc(r); const top = Object.entries(c.byType).sort((a, b) => b[1] - a[1])[0]; return h('tr', null, h('td', null, fmtDs(r.datum)), h('td', null, h('a', { href: '#ol-' + r.id }, r.anlass || 'ohne Namen')), h('td', null, r.disziplin), h('td', null, r.laufzeit || fmtT(c.tot)), h('td', null, r.rang ? r.rang + (r.teilnehmer ? '/' + r.teilnehmer : '') : ''), h('td', null, c.loss ? fmtT(c.loss) + ' (' + c.lossPct.toFixed(1) + ' %)' : ''), h('td', null, top ? top[0] : '')); })));
+    h('tbody', null, runs.map(r => { const c = olCalc(r); const top = Object.entries(c.byType).sort((a, b) => b[1] - a[1])[0]; return h('tr', null, h('td', null, fmtDs(r.datum)), h('td', null, h('a', { href: '#ol-' + r.id }, r.anlass || 'ohne Namen'), isTrain(r) ? [' ', h('span', { class: 'tag prioTraining' }, 'Training')] : null), h('td', null, r.disziplin), h('td', null, r.laufzeit || fmtT(c.tot)), h('td', null, r.rang ? r.rang + (r.teilnehmer ? '/' + r.teilnehmer : '') : ''), h('td', null, c.loss ? fmtT(c.loss) + ' (' + c.lossPct.toFixed(1) + ' %)' : ''), h('td', null, top ? top[0] : '')); })));
   rc(el, head, kpis, h('div', { class: 'grid', style: 'margin-top:16px' }, types, trend, kmL), h('h2', null, 'Alle Läufe'), h('div', { class: 'card scroll' }, tbl));
 };
+const isTrain = r => r.art ? r.art === 'Training' : /^Training/.test(r.disziplin || '');
 function parseList(t) { return String(t).split(/[\n\t;, ]+/).map(x => x.trim()).filter(Boolean).map(parseT); }
 function legsFrom(list, cum) { if (!cum) return list; return list.map((v, i) => v - (i ? list[i - 1] : 0)); }
 views.olEdit = (el, id) => {
   const r = data.ollaeufe.find(x => x.id === id);
   if (!r) { rc(el, h('div', { class: 'empty' }, 'Lauf nicht gefunden. ', h('a', { href: '#ol' }, 'Zur Übersicht'))); return; }
-  const F = [['datum', 'Datum', 'date'], ['anlass', 'Anlass oder Training'], ['disziplin', 'Disziplin', 'select', DISZ], ['ort', 'Ort, Karte'], ['kategorie', 'Kategorie'], ['laufzeit', 'Laufzeit (h:mm:ss)'], ['rang', 'Rang', 'number'], ['teilnehmer', 'Teilnehmende', 'number'], ['rueckstand', 'Rückstand auf Sieger (m:ss)'], ['km', 'Bahnlänge km', 'number'], ['hm', 'Steigung m', 'number'], ['gefuehl', 'Gefühl (1 bis 10)', 'number']];
+  if (!r.art) r.art = isTrain(r) ? 'Training' : 'Wettkampf';
+  const train = r.art === 'Training';
+  /* Training: keine Rangliste und keine SI-Zwischenzeiten nötig. Die Auswertung läuft über Karte und GPS-Route. */
+  const F = [['datum', 'Datum', 'date'], ['art', 'Art', 'select', ['Wettkampf', 'Training']], ['anlass', train ? 'Training (Name)' : 'Anlass'], ['disziplin', 'Disziplin', 'select', DISZ], ['ort', 'Ort, Karte'], ...(train ? [] : [['kategorie', 'Kategorie']]), ['laufzeit', 'Laufzeit (h:mm:ss)'], ...(train ? [] : [['rang', 'Rang', 'number'], ['teilnehmer', 'Teilnehmende', 'number'], ['rueckstand', 'Rückstand auf Sieger (m:ss)']]), ['km', 'Bahnlänge km', 'number'], ['hm', 'Steigung m', 'number'], ['gefuehl', 'Gefühl (1 bis 10)', 'number']];
   const set = (k, v) => { r[k] = v; changed(); };
   const fields = h('div', { class: 'grid2' }, F.map(([k, l, t, o]) => {
     const inp = t === 'select' ? h('select', null, o.map(x => h('option', { selected: r[k] === x }, x))) : h('input', { type: t || 'text', step: k === 'km' ? '0.1' : null });
     if (t !== 'select') inp.value = r[k] ?? '';
-    inp.id = 'ol_' + k; inp.addEventListener('change', () => set(k, t === 'number' ? (inp.value === '' ? null : Number(inp.value)) : inp.value)); return h('label', null, l, inp);
+    inp.id = 'ol_' + k; inp.addEventListener('change', () => { set(k, t === 'number' ? (inp.value === '' ? null : Number(inp.value)) : inp.value); if (k === 'art') { if (r.art === 'Training' && !/^Training/.test(r.disziplin || '')) r.disziplin = 'Training Wald'; if (r.art === 'Wettkampf' && /^Training/.test(r.disziplin || '')) r.disziplin = 'Sprint'; render(); } }); return h('label', null, l, inp);
   }));
   const chk = h('input', { type: 'checkbox', style: 'width:auto;min-height:24px', checked: !!r.stempelProblem, id: 'ol_stempel', onchange: e => set('stempelProblem', e.target.checked) });
   const note = h('textarea', { id: 'ol_notiz', rows: 4 }); note.value = r.notiz || ''; note.addEventListener('change', () => set('notiz', note.value));
@@ -659,14 +664,16 @@ views.olEdit = (el, id) => {
     r.posten = o.map((z, i) => ({ zeit: z, best: b[i] ?? null, fehler: old[i]?.fehler || '', notiz: old[i]?.notiz || '', verlust: old[i]?.verlust ?? null }));
     changed(); drawLegs(); if (window.TA.olRecalc) window.TA.olRecalc(); toast(r.posten.length + ' Teilstrecken übernommen');
   };
+  drawLegs.sync = () => { own.value = (r.posten || []).map(p => fmtT(p.zeit)).join('\n'); best.value = (r.posten || []).map(p => p.best ? fmtT(p.best) : '').join('\n'); cum.checked = false; };
   drawLegs();
   rc(el, 
     h('p', null, h('a', { href: '#ol' }, '‹ OL-Auswertung')),
-    h('h1', null, r.anlass || 'Neuer Lauf'),
-    h('div', { class: 'card' }, fields, h('label', { style: 'display:flex;gap:10px;align-items:center;margin-top:12px' }, chk, 'Stempel nicht registriert oder nachgestempelt'), h('label', { style: 'margin-top:12px' }, 'Technikfokus', fokus), h('label', { style: 'margin-top:12px' }, 'Notizen zum Lauf (Routenwahlen, Erkenntnisse)', note)),
+    h('h1', null, r.anlass || (train ? 'Neues Training' : 'Neuer Lauf')),
+    h('div', { class: 'card' }, fields, train ? null : h('label', { style: 'display:flex;gap:10px;align-items:center;margin-top:12px' }, chk, 'Stempel nicht registriert oder nachgestempelt'), h('label', { style: 'margin-top:12px' }, 'Technikfokus', fokus), h('label', { style: 'margin-top:12px' }, 'Notizen zum Lauf (Routenwahlen, Erkenntnisse)', note)),
     window.TA.olExtra ? window.TA.olExtra(r, drawLegs) : null,
-    h('h2', null, 'Zwischenzeiten'),
+    h('h2', null, train ? 'Zwischenzeiten (optional)' : 'Zwischenzeiten'),
     h('div', { class: 'card' },
+      train ? h('p', { class: 'small' }, 'Für Trainings ohne SI braucht es hier keine Eingabe. Oben «Route einpassen», Posten setzen und «Postenzeiten aus GPS» wählen, dann erscheinen die Teilstrecken hier.') : null,
       h('p', { class: 'muted small' }, 'Teilstrecken aus SportIdent-Auszug, WinSplits oder Livelox einfügen, eine Zeit pro Zeile (auch durch Tab oder Leerzeichen getrennt). Beste Zeiten = schnellste Teilstrecke im Feld oder der Kategorie.'),
       h('div', { class: 'grid2' }, h('label', null, 'Eigene Teilstrecken', own), h('label', null, 'Beste Teilstrecken', best)),
       h('div', { class: 'row', style: 'margin-top:10px' }, h('label', { style: 'display:flex;gap:8px;align-items:center' }, cum, 'Zeiten sind kumuliert (Laufzeit bei Posten)'), h('button', { onclick: calc }, 'Berechnen')),

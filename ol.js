@@ -62,6 +62,7 @@ async function loadTrack(id) {
     q.d = dist && dist[i] != null ? dist[i] : acc; P.push(q);
   });
   if (P.length < 2) throw new Error('Diese Einheit enthält keine GPS-Spur.');
+  P.o = { la: la0, lo: lo0 };
   return P;
 }
 function posAt(P, t) {
@@ -76,11 +77,16 @@ function posAt(P, t) {
 T.olExtra = (r, drawLegs) => {
   const sec = h('section');
   const mapBox = h('div', { class: 'map tall', hidden: true });
+  const geoBox = h('div', { class: 'map', hidden: true, style: 'margin-top:8px' });
+  const geoHint = h('p', { class: 'small', hidden: true, style: 'margin:8px 0 0;font-weight:600' });
   const status = h('p', { class: 'muted small', style: 'margin:8px 0 0' });
   const tools = h('div', { class: 'row', style: 'margin:10px 0' });
   const anaBox = h('div');
   let map = null, mode = null, imgUrl = null, edit = false, P = null, fit = null, course = null, trackL = null, selLeg = 0, busy = false;
-  r.bahn = r.bahn || [];
+  let refOn = false, pend = null, gmap = null, gLay = null;
+  r.bahn = r.bahn || []; r.ref = r.ref || [];
+  const proj = (la, lo) => [(lo - P.o.lo) * Math.cos(P.o.la * RAD) * 111320, -(la - P.o.la) * 110540];
+  const numIcon = (n, col) => L.divIcon({ className: '', html: '<div style="width:22px;height:22px;margin:-5px;border-radius:4px;background:' + col + ';color:#fff;font:700 13px/22px sans-serif;text-align:center;box-shadow:0 0 0 2px #fff">' + n + '</div>', iconSize: [12, 12] });
 
   const legs = () => (r.posten || []).map(p => p.zeit).filter(z => z > 0);
   const cum = () => { const c = [0]; legs().forEach(z => c.push(c[c.length - 1] + z)); return c; };
@@ -92,6 +98,17 @@ T.olExtra = (r, drawLegs) => {
 
   function fitNow(auto) {
     fit = null; if (!P || !r.karte) return;
+    /* Einpassung über Referenzpunkte (gleiche Stelle auf OL-Karte und Landeskarte): braucht keine Zwischenzeiten. */
+    if (r.ref.length >= 2) {
+      fit = solve(r.ref.map(q => proj(q.la, q.lo)), r.ref.map(q => q.img)); if (!fit) return; fit.ref = true;
+      const m = nCtl(), cc = cum();
+      if (auto && m >= 2 && legs().length) {
+        const maxO = Math.max(0, P[P.length - 1].t - P[0].t - cc[m - 1]), step = Math.max(1, Math.ceil(maxO / 5000)); let be = Infinity, bo = null;
+        for (let o = 0; o <= maxO; o += step) { let e = 0; for (let i = 0; i < m; i++) { const q = posAt(P, P[0].t + o + cc[i]), w = apply(fit, [q.x, q.y]); e += (w[0] - r.bahn[i][0]) ** 2 + (w[1] - r.bahn[i][1]) ** 2; } if (e < be) { be = e; bo = P[0].t + o; } }
+        if (bo != null) r.gpsOffset = Math.round(bo);
+      }
+      return;
+    }
     const n = nCtl(), c = cum(); if (n < 2) return;
     const W = r.bahn.slice(0, n);
     const at = o => solve(c.slice(0, n).map(t => { const q = posAt(P, o + t); return [q.x, q.y]; }), W);
@@ -136,6 +153,7 @@ T.olExtra = (r, drawLegs) => {
           m.on('dragend', () => { const q = m.getLatLng(); r.bahn[i] = [Math.round(q.lng), Math.round(-q.lat)]; T.changed(); refit(); });
         }
       });
+      if (refOn) { r.ref.forEach((q, i) => L.marker(ll(q.img), { icon: numIcon(i + 1, '#2e7d32'), interactive: false }).addTo(course)); if (pend) L.marker(ll(pend), { icon: numIcon(r.ref.length + 1, '#ef6c00'), interactive: false }).addTo(course); }
       if (P && fit) {
         const pts = P.map(q => ll(apply(fit, [q.x, q.y])));
         L.polyline(pts, { color: '#0d47a1', weight: 3, opacity: .8, interactive: false }).addTo(trackL);
@@ -152,10 +170,55 @@ T.olExtra = (r, drawLegs) => {
   function say() {
     const n = r.bahn.length, need = legs().length + 1, t = [];
     if (r.karte) t.push(n ? n + ' Punkte gesetzt' + (legs().length ? ' von ' + need + ' (Start, Posten, Ziel)' : '') + '.' : 'Bahn einzeichnen: «Posten setzen» einschalten und nacheinander Start, alle Posten und das Ziel antippen.');
-    if (P && r.karte && !fit) t.push(legs().length ? 'Für die GPS-Spur auf der Karte mindestens Start und 2 Posten setzen.' : 'Für die GPS-Spur auf der Karte zuerst unten die Zwischenzeiten erfassen.');
-    if (P && fit) t.push('GPS-Spur eingepasst, Abweichung an den Posten im Mittel ' + (fit.rms / fit.scale).toFixed(0) + ' m. Start der Laufzeit bei ' + fmtT(off()) + ' der Aufzeichnung.');
+    if (P && r.karte && !fit) t.push('Für die gelaufene Route auf der Karte «Route einpassen» wählen und mindestens 2 gemeinsame Punkte setzen. Das geht ohne Zwischenzeiten.' + (legs().length ? ' Alternativ Start und 2 Posten setzen, dann passt die App die Spur über die Postenzeiten ein.' : ''));
+    if (P && fit && fit.ref) t.push('Route über ' + r.ref.length + ' Referenzpunkte eingepasst' + (r.ref.length >= 3 ? ', Abweichung im Mittel ' + (fit.rms / fit.scale).toFixed(0) + ' m.' : '. Ein dritter Punkt erhöht die Genauigkeit und zeigt die Abweichung.') + (legs().length ? ' Start der Laufzeit bei ' + fmtT(off()) + ' der Aufzeichnung.' : ''));
+    if (P && fit && !fit.ref) t.push('GPS-Spur eingepasst, Abweichung an den Posten im Mittel ' + (fit.rms / fit.scale).toFixed(0) + ' m. Start der Laufzeit bei ' + fmtT(off()) + ' der Aufzeichnung.');
     if (P && !r.karte) t.push(legs().length ? 'Posten sind aus den Zwischenzeiten geschätzt (Start der Laufzeit bei ' + fmtT(off()) + ' der Aufzeichnung).' : 'Mit Zwischenzeiten werden die Posten auf der Spur markiert.');
     status.textContent = t.join(' ');
+    geoHint.hidden = !refOn;
+    geoHint.textContent = !refOn ? '' : pend ? 'Schritt 2: Dieselbe Stelle unten auf der Landeskarte antippen (Punkt ' + (r.ref.length + 1) + ').' : 'Schritt 1: Oben auf der OL-Karte eine eindeutige Stelle antippen, z. B. Wegkreuzung, Hausecke, Start. Punkte möglichst weit auseinander wählen.' + (r.ref.length ? ' Bisher ' + r.ref.length + ' gesetzt.' : '');
+  }
+  /* Landeskarte mit GPS-Spur für die Referenzpunkte */
+  function drawGeo() { if (!gmap) return; gLay.clearLayers(); r.ref.forEach((q, i) => L.marker([q.la, q.lo], { icon: numIcon(i + 1, '#2e7d32'), interactive: false }).addTo(gLay)); }
+  function setRef(on) {
+    refOn = on && !!P && !!r.karte; pend = null; if (refOn) edit = false;
+    if (gmap) { gmap.remove(); gmap = null; }
+    geoBox.hidden = !refOn; mapBox.classList.toggle('half', refOn); geoBox.classList.toggle('half', refOn);
+    if (refOn) {
+      gmap = L.map(geoBox); const bl = T.baseLayers(), ch = P[0].la > 45.7 && P[0].la < 47.9 && P[0].lo > 5.8 && P[0].lo < 10.6;
+      (ch ? bl['Landeskarte (swisstopo)'] : bl['OpenStreetMap']).addTo(gmap); L.control.layers(bl).addTo(gmap);
+      L.polyline(P.map(q => [q.la, q.lo]), { color: '#0d47a1', weight: 3, opacity: .8, interactive: false }).addTo(gmap);
+      gLay = L.layerGroup().addTo(gmap); gmap.fitBounds(L.latLngBounds(P.map(q => [q.la, q.lo])).pad(.15));
+      gmap.on('click', e => {
+        if (!pend) { toast('Zuerst oben auf der OL-Karte die Stelle antippen.'); return; }
+        r.ref.push({ img: pend, la: +e.latlng.lat.toFixed(6), lo: +e.latlng.lng.toFixed(6) }); pend = null; T.changed(); drawGeo(); refit();
+        if (r.ref.length === 2) toast('Route eingepasst. Weitere Punkte verbessern die Genauigkeit.', 5000);
+      });
+      drawGeo();
+    }
+    if (map) map.invalidateSize(); draw(); drawTools();
+  }
+  /* Postenzeiten aus der GPS-Spur: Für jeden Posten der Bahn wird in Laufrichtung der nächste Punkt der Spur gesucht. */
+  function derive() {
+    const n = r.bahn.length; if (!P || !fit || n < 2) return;
+    const Q = P.map(q => apply(fit, [q.x, q.y])), N = Q.length; if (N <= n) return;
+    const d2 = (i, k) => (Q[k][0] - r.bahn[i][0]) ** 2 + (Q[k][1] - r.bahn[i][1]) ** 2;
+    let prev = new Float64Array(N); for (let k = 0; k < N; k++) prev[k] = d2(0, k);
+    const back = [];
+    for (let i = 1; i < n; i++) {
+      const cur = new Float64Array(N).fill(Infinity), bk = new Int32Array(N).fill(-1); let best = Infinity, bi = -1;
+      for (let k = i; k < N; k++) { if (prev[k - 1] < best) { best = prev[k - 1]; bi = k - 1; } cur[k] = best + d2(i, k); bk[k] = bi; }
+      back.push(bk); prev = cur;
+    }
+    let k = 0; for (let j = 1; j < N; j++) if (prev[j] < prev[k]) k = j;
+    const idx = new Array(n); idx[n - 1] = k; for (let i = n - 1; i >= 1; i--) { k = back[i - 1][k]; idx[i - 1] = k; }
+    /* Start: letzter Punkt in der Nähe des Startpunkts, damit Wartezeit vor dem Loslaufen nicht mitzählt */
+    const tol = Math.max(d2(0, idx[0]) * 2.25, (8 * fit.scale) ** 2); while (idx[0] + 1 < idx[1] && d2(0, idx[0] + 1) <= tol) idx[0]++;
+    const old = r.posten || [], worst = Math.sqrt(Math.max(...idx.map((kk, i) => d2(i, kk)))) / fit.scale;
+    r.posten = idx.slice(1).map((kk, i) => ({ zeit: Math.max(1, Math.round(P[kk].t - P[idx[i]].t)), best: old[i]?.best ?? null, fehler: old[i]?.fehler || '', notiz: old[i]?.notiz || '', verlust: old[i]?.verlust ?? null }));
+    r.gpsOffset = Math.round(P[idx[0]].t); r.gpsManual = true; r.zeitenGps = true; T.changed();
+    legGps(); drawLegs(); if (drawLegs.sync) drawLegs.sync(); draw(); drawTools();
+    toast((n - 1) + ' Teilstrecken aus der GPS-Spur abgeleitet. Grösster Abstand der Spur zu einem Posten: ' + worst.toFixed(0) + ' m.' + (worst > 30 ? ' Bitte Posten oder Einpassung prüfen.' : ''), 8000);
   }
   function refit(auto = !r.gpsManual) { fitNow(auto); if (legGps()) { T.changed(); drawLegs(); } draw(); drawTools(); }
   function initMap() {
@@ -166,7 +229,7 @@ T.olExtra = (r, drawLegs) => {
       const b = [[-r.karte.h, 0], [0, r.karte.w]];
       map = L.map(mapBox, { crs: L.CRS.Simple, minZoom: -5, maxZoom: 3, zoomSnap: .25, attributionControl: false });
       L.imageOverlay(imgUrl, b).addTo(map); map.fitBounds(b);
-      map.on('click', e => { if (!edit) return; r.bahn.push([Math.round(e.latlng.lng), Math.round(-e.latlng.lat)]); T.changed(); refit(); });
+      map.on('click', e => { if (refOn) { if (pend) toast('Jetzt dieselbe Stelle unten auf der Landeskarte antippen.'); else { pend = [Math.round(e.latlng.lng), Math.round(-e.latlng.lat)]; draw(); } return; } if (!edit) return; r.bahn.push([Math.round(e.latlng.lng), Math.round(-e.latlng.lat)]); T.changed(); refit(); });
     } else {
       map = L.map(mapBox); const bl = T.baseLayers(), ch = P[0].la > 45.7 && P[0].la < 47.9 && P[0].lo > 5.8 && P[0].lo < 10.6;
       (ch ? bl['Landeskarte (swisstopo)'] : bl['OpenStreetMap']).addTo(map); L.control.layers(bl).addTo(map);
@@ -183,7 +246,7 @@ T.olExtra = (r, drawLegs) => {
     try {
       const { cv, pages } = await fileToCanvas(f), blob = await toJpeg(cv);
       if (r.karte && r.bahn.length && !await ask('Karte ersetzen?', 'Die eingezeichnete Bahn passt danach nicht mehr und wird entfernt.', 'Ersetzen', 'Abbrechen')) { busy = false; return; }
-      if (r.karte) r.bahn = [];
+      if (r.karte) { r.bahn = []; r.ref = []; }
       await kSet(r.id, blob);
       let where = 'auf diesem Gerät';
       if (store.ready()) { try { await store.putFile('karten', r.id + '.jpg', blob); where = 'im Speicherordner (Unterordner «karten»)'; } catch (e) { toast('Ablage im Speicherordner fehlgeschlagen: ' + e.message, 6000); } }
@@ -197,11 +260,11 @@ T.olExtra = (r, drawLegs) => {
   /* GPS-Einheit wählen */
   const actSel = h('select', { id: 'ol_akt', 'aria-label': 'GPS-Aufzeichnung', style: 'max-width:340px' }, h('option', { value: '' }, icu.ok() ? 'GPS-Aufzeichnung wählen …' : 'intervals.icu nicht verbunden'));
   const useTrack = async id => {
-    P = null; fit = null;
+    P = null; fit = null; if (refOn) setRef(false);
     if (id) { try { P = await loadTrack(id); } catch (e) { toast(e.message, 6000); } }
     initMap(); drawTools(); drawLegs();
   };
-  actSel.addEventListener('change', () => { r.icuId = actSel.value || null; r.gpsOffset = null; r.gpsManual = false; (r.posten || []).forEach(p => delete p.gps); T.changed(); useTrack(r.icuId); });
+  actSel.addEventListener('change', () => { r.icuId = actSel.value || null; r.gpsOffset = null; r.gpsManual = false; r.zeitenGps = false; (r.posten || []).forEach(p => delete p.gps); T.changed(); useTrack(r.icuId); });
   if (icu.ok() && r.datum) icu.get('activities', addDays(r.datum, -1), addDays(r.datum, 1)).then(ac => {
     ac.filter(a => a.type && a.distance).forEach(a => actSel.append(h('option', { value: a.id, selected: String(a.id) === String(r.icuId) }, fmtDs(a.start_date_local.slice(0, 10)) + ' ' + (a.start_date_local.slice(11, 16)) + ' · ' + (a.name || a.type) + ' · ' + T.km(a.distance))));
     if (r.icuId && actSel.value !== String(r.icuId)) actSel.append(h('option', { value: r.icuId, selected: true }, 'Verknüpfte Einheit ' + r.icuId));
@@ -213,11 +276,15 @@ T.olExtra = (r, drawLegs) => {
     const legSel = h('select', { style: 'max-width:200px', 'aria-label': 'Teilstrecke hervorheben', onchange: e => { selLeg = Number(e.target.value); if (!selLeg && map) { mode === 'img' ? map.fitBounds([[-r.karte.h, 0], [0, r.karte.w]]) : map.fitBounds(L.latLngBounds(P.map(q => [q.la, q.lo])).pad(.1)); } draw(); } },
       h('option', { value: 0 }, 'Ganze Bahn'), legs().map((z, i) => h('option', { value: i + 1, selected: selLeg === i + 1 }, 'Teilstrecke ' + (i ? i : 'Start') + ' → ' + label(i + 1) + ' (' + fmtT(z) + ')')));
     rc(tools,
-      r.karte ? [h('button', { class: edit ? 'mini' : 'ghost mini', 'aria-pressed': String(edit), onclick: () => { edit = !edit; draw(); drawTools(); } }, edit ? 'Posten setzen: ein' : 'Posten setzen'),
+      r.karte && P ? [h('button', { class: refOn ? 'mini' : 'ghost mini', 'aria-pressed': String(refOn), title: 'GPS-Route über gemeinsame Punkte auf die OL-Karte legen', onclick: () => setRef(!refOn) }, refOn ? 'Route einpassen: fertig' : (r.ref.length ? 'Einpassung ändern' : 'Route einpassen')),
+        refOn && (pend || r.ref.length) ? h('button', { class: 'ghost mini', onclick: () => { if (pend) pend = null; else { r.ref.pop(); T.changed(); } drawGeo(); refit(); } }, 'Letzten Punkt entfernen') : null,
+        refOn && r.ref.length ? h('button', { class: 'danger mini', onclick: async () => { if (await ask('Einpassung löschen?', 'Alle Referenzpunkte werden entfernt.', 'Löschen', 'Abbrechen')) { r.ref = []; pend = null; T.changed(); drawGeo(); refit(); } } }, 'Einpassung löschen') : null] : null,
+      r.karte && !refOn ? [h('button', { class: edit ? 'mini' : 'ghost mini', 'aria-pressed': String(edit), onclick: () => { edit = !edit; draw(); drawTools(); } }, edit ? 'Posten setzen: ein' : 'Posten setzen'),
         r.bahn.length ? h('button', { class: 'ghost mini', onclick: () => { r.bahn.pop(); T.changed(); refit(); } }, 'Letzten entfernen') : null,
         r.bahn.length ? h('button', { class: 'danger mini', onclick: async () => { if (await ask('Bahn löschen?', 'Alle gesetzten Punkte werden entfernt.', 'Löschen', 'Abbrechen')) { r.bahn = []; T.changed(); refit(); } } }, 'Bahn löschen') : null] : null,
-      P && legs().length ? [h('label', { style: 'display:flex;gap:6px;align-items:center' }, 'Start bei Sekunde', offIn), r.karte && nCtl() >= 3 ? h('button', { class: 'ghost mini', onclick: () => { r.gpsManual = false; refit(true); toast('GPS-Spur neu eingepasst'); } }, 'Automatisch einpassen') : null, legSel] : null,
-      r.karte ? h('button', { class: 'danger mini', onclick: async () => { if (!await ask('Karte entfernen?', 'Das Kartenbild und die eingezeichnete Bahn werden gelöscht.', 'Entfernen', 'Abbrechen')) return; await kSet(r.id, null); if (store.ready()) store.delFile('karten', r.id + '.jpg').catch(() => {}); r.karte = null; r.bahn = []; imgUrl = null; T.changed(); initMap(); drawTools(); } }, 'Karte entfernen') : null);
+      P && fit && fit.ref && r.bahn.length >= 2 && !refOn ? h('button', { class: 'mini', title: 'Zeit an jedem Posten aus der GPS-Spur bestimmen (für Trainings ohne SI)', onclick: async () => { if (legs().length && !r.zeitenGps && !await ask('Zwischenzeiten ersetzen?', 'Die erfassten Zwischenzeiten werden durch die Zeiten aus der GPS-Spur ersetzt.', 'Ersetzen', 'Abbrechen')) return; derive(); } }, 'Postenzeiten aus GPS') : null,
+      P && legs().length && !refOn ? [h('label', { style: 'display:flex;gap:6px;align-items:center' }, 'Start bei Sekunde', offIn), r.karte && nCtl() >= 3 && !r.ref.length ? h('button', { class: 'ghost mini', onclick: () => { r.gpsManual = false; refit(true); toast('GPS-Spur neu eingepasst'); } }, 'Automatisch einpassen') : null, legSel] : null,
+      r.karte ? h('button', { class: 'danger mini', onclick: async () => { if (!await ask('Karte entfernen?', 'Das Kartenbild und die eingezeichnete Bahn werden gelöscht.', 'Entfernen', 'Abbrechen')) return; await kSet(r.id, null); if (store.ready()) store.delFile('karten', r.id + '.jpg').catch(() => {}); r.karte = null; r.bahn = []; r.ref = []; imgUrl = null; if (refOn) setRef(false); T.changed(); initMap(); drawTools(); } }, 'Karte entfernen') : null);
   }
 
   /* Analyse mit Claude */
@@ -242,8 +309,9 @@ T.olExtra = (r, drawLegs) => {
       const c = T.olCalc(r), image = await composite();
       const rows = c.legs.map((p, i) => [i === 0 ? 'Start' : i, '→', label(i + 1), 'Zeit ' + fmtT(p.zeit), p.best ? 'Bestzeit ' + fmtT(p.best) : '', p.erw ? 'erwartet ' + fmtT(p.erw) : '', p.v ? 'Verlust ' + p.v + ' s' : '', p.fehler ? 'Fehlerart: ' + p.fehler : '', p.notiz ? 'Notiz: ' + p.notiz : '', p.gps ? 'gelaufen ' + p.gps.dist + ' m, Luftlinie ' + p.gps.luft + ' m' + (p.gps.hf ? ', Puls ' + p.gps.hf : '') : ''].filter(Boolean).join(' '));
       const text = ['Lauf: ' + (r.anlass || 'ohne Namen') + ', ' + r.datum + ', ' + (r.disziplin || ''), r.ort ? 'Ort, Karte: ' + r.ort : '', r.kategorie ? 'Kategorie: ' + r.kategorie : '', r.laufzeit ? 'Laufzeit: ' + r.laufzeit : '', r.rang ? 'Rang ' + r.rang + (r.teilnehmer ? ' von ' + r.teilnehmer : '') : '', r.rueckstand ? 'Rückstand: ' + r.rueckstand : '', r.km ? 'Bahn: ' + r.km + ' km' + (r.hm ? ', ' + r.hm + ' m Steigung' : '') : '', r.stempelProblem ? 'Stempelproblem gemeldet.' : '', r.fokus ? 'Technikfokus: ' + r.fokus : '', r.notiz ? 'Eigene Notizen: ' + r.notiz : '',
+        r.art === 'Training' ? 'Art: Training ohne Rangliste' + (r.zeitenGps ? ', Postenzeiten aus der GPS-Spur abgeleitet, keine Vergleichszeiten' : '') + '.' : '',
         c.legs.length ? 'Zeitverlust total ' + fmtT(c.loss) + ' (' + c.lossPct.toFixed(1) + ' %), Leistungsindex ' + c.idx.toFixed(2) + '.\nTeilstrecken:\n' + rows.join('\n') : 'Keine Zwischenzeiten erfasst.',
-        image ? 'Im Bild: OL-Karte' + (r.bahn.length ? ', Bahn in Magenta (S = Start, Z = Ziel)' : '') + (P && fit ? ', gelaufene GPS-Spur in Blau (eingepasst, Abweichung ca. ' + (fit.rms / fit.scale).toFixed(0) + ' m)' : '') + '.' : 'Kein Kartenbild vorhanden.'].filter(Boolean).join('\n');
+        image ? 'Im Bild: OL-Karte' + (r.bahn.length ? ', Bahn in Magenta (S = Start, Z = Ziel)' : '') + (P && fit ? ', gelaufene GPS-Spur in Blau (eingepasst' + (fit.ref && r.ref.length < 3 ? '' : ', Abweichung ca. ' + (fit.rms / fit.scale).toFixed(0) + ' m') + ')' : '') + '.' : 'Kein Kartenbild vorhanden.'].filter(Boolean).join('\n');
       let acc = ''; const res = await T.chat.analyse({ image, text, onText: d => { acc += d; out.textContent = acc; } });
       r.analyse = { text: res, datum: T.today() }; T.changed(); showAna();
     } catch (e) { console.error(e); rc(anaBox, h('div', { class: 'empty', style: 'margin-top:12px' }, 'Analyse fehlgeschlagen: ' + e.message)); }
@@ -253,10 +321,12 @@ T.olExtra = (r, drawLegs) => {
   rc(sec, h('h2', null, 'Karte und Route'),
     h('div', { class: 'card' },
       h('div', { class: 'grid2' }, h('label', null, 'Karte hochladen (Foto, Scan oder PDF)', file), h('label', null, 'GPS-Aufzeichnung aus intervals.icu', actSel)),
-      tools, mapBox, status,
-      h('p', { class: 'muted small' }, 'Ablauf: Karte hochladen, Bahn antippen (Start, Posten der Reihe nach, Ziel), GPS-Aufzeichnung wählen und unten die Zwischenzeiten erfassen. Die App legt die GPS-Spur anhand der Postenzeiten auf die Karte und berechnet pro Teilstrecke gelaufene Distanz, Umweg, Tempo und Puls.'),
+      tools, mapBox, geoHint, geoBox, status,
+      h('div', { class: 'muted small md' }, h('p', null, h('b', null, 'Training ohne SI: '), 'Karte hochladen, GPS-Aufzeichnung wählen, «Route einpassen» (2 bis 4 gemeinsame Punkte auf OL-Karte und Landeskarte). Die gelaufene Route liegt dann auf der Karte. Mit «Posten setzen» die Bahn antippen und mit «Postenzeiten aus GPS» die Teilstrecken ableiten.'),
+        h('p', null, h('b', null, 'Wettkampf mit Zwischenzeiten: '), 'Karte hochladen, Bahn antippen (Start, Posten der Reihe nach, Ziel), GPS-Aufzeichnung wählen und unten die Zwischenzeiten erfassen. Die App passt die Spur über die Postenzeiten ein. Pro Teilstrecke werden gelaufene Distanz, Umweg, Tempo und Puls berechnet.')),
       h('div', { class: 'row', style: 'margin-top:10px' }, anaBtn, h('span', { class: 'small muted' }, 'Sendet Kartenbild, Bahn, Spur und Zeiten an Claude.')),
       anaBox));
+  sec.olMaps = () => ({ map, gmap });
   drawTools(); showAna();
   T.olRecalc = () => { if (sec.isConnected) refit(); };
 
