@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -617,6 +617,68 @@ views.ol = el => {
   rc(el, head, kpis, h('div', { class: 'grid', style: 'margin-top:16px' }, types, trend, kmL), h('h2', null, 'Alle Läufe'), h('div', { class: 'card scroll' }, tbl));
 };
 const isTrain = r => r.art ? r.art === 'Training' : /^Training/.test(r.disziplin || '');
+/* ---------- Ranglisten mit Zwischenzeiten von Swiss Orienteering (o-l.ch) ---------- */
+const SOLV = 'https://gateway.swiss-orienteering.ch/cgi-bin/';
+const solv = {
+  async lists(year) { const r = await fetch(SOLV + 'fixtures?&mode=results&year=' + encodeURIComponent(year) + '&json=1'); if (!r.ok) throw new Error('Swiss Orienteering antwortet mit ' + r.status); return (await r.json()).ResultLists || []; },
+  async csv(id) { const r = await fetch(SOLV + 'results?type=rang&rl_id=' + encodeURIComponent(id) + '&kind=all&zwizt=1&csv=1'); if (!r.ok) throw new Error(r.status === 404 ? 'Zu diesem Lauf gibt es keine Rangliste mit Zwischenzeiten.' : 'Swiss Orienteering antwortet mit ' + r.status); return new TextDecoder('windows-1252').decode(await r.arrayBuffer()); },
+  time(t) { t = String(t || '').trim(); return /^\d+(:\d{1,2}){1,2}$/.test(t) ? t.split(':').map(Number).reduce((a, b) => a * 60 + b, 0) : null; },
+  /* CSV: Kategorie;Laenge;Steigung;PoAnz;Rang;Name;Jahrgang;Ort;Club;Zeit;Startzeit;Zielzeit; danach Paare Postennummer;kumulierte Zeit */
+  parse(text) {
+    const rows = text.split(/\r?\n/).slice(1).filter(l => l.trim()).map(l => {
+      const f = l.split(';'), zeit = solv.time(f[9]), cum = [];
+      for (let i = 12; i + 1 < f.length; i += 2) cum.push({ code: f[i], t: solv.time(f[i + 1]) });
+      const legs = cum.map((c, i) => c.t != null && (i === 0 || cum[i - 1].t != null) ? c.t - (i ? cum[i - 1].t : 0) : null);
+      legs.push(zeit != null && (!cum.length || cum[cum.length - 1].t != null) ? zeit - (cum.length ? cum[cum.length - 1].t : 0) : null);
+      return { kat: f[0], km: parseFloat(f[1]) || null, hm: parseFloat(f[2]) || null, rang: parseInt(f[4]) || null, name: f[5] || '', jg: f[6] || '', club: f[8] || '', zeit, codes: cum.map(c => c.code).join(','), legs };
+    });
+    const kats = {}; rows.forEach(x => (kats[x.kat] = kats[x.kat] || []).push(x)); return kats;
+  },
+  /* Beste Teilzeit pro Teilstrecke unter allen mit gleicher Postenfolge in der Kategorie */
+  best(list, me) { return me.legs.map((_, i) => { let b = null; list.forEach(x => { if (x.codes === me.codes && x.legs[i] > 0 && (b == null || x.legs[i] < b)) b = x.legs[i]; }); return b; }); }
+};
+function solvBox(r, done) {
+  const box = h('div', { class: 'card', style: 'margin-bottom:12px' });
+  const msg = t => h('p', { class: 'muted small', style: 'margin:8px 0 0' }, t);
+  const start = () => rc(box, h('div', { class: 'spread' }, h('div', null, h('b', null, 'Rangliste von Swiss Orienteering'), h('div', { class: 'small muted' }, r.solv ? 'Übernommen: ' + r.solv.name + ', ' + r.solv.kat + '. Erneut laden überschreibt die Zeiten.' : 'Zwischenzeiten, Bestzeiten pro Teilstrecke, Rang und Rückstand direkt aus der offiziellen Rangliste übernehmen.')), h('button', { class: 'ghost', onclick: load }, 'Rangliste laden')));
+  async function load() {
+    rc(box, msg('Ranglisten werden geladen …'));
+    try {
+      const year = (r.datum || today()).slice(0, 4), all = await solv.lists(year);
+      const near = all.filter(x => Math.abs(daysBetween(x.EventDate, r.datum || today())) <= 1), list = (near.length ? near : all).sort((a, b) => a.EventDate < b.EventDate ? 1 : -1);
+      if (!list.length) { rc(box, msg('Für ' + year + ' sind keine Ranglisten veröffentlicht.'), h('button', { class: 'ghost mini', onclick: start }, 'Zurück')); return; }
+      const sel = h('select', { 'aria-label': 'Lauf' }, list.map(x => h('option', { value: x.ResultListID }, fmtDs(x.EventDate) + ' · ' + x.EventName + (x.SubTitle ? ' (' + x.SubTitle + ')' : '') + (x.EventMap ? ' · ' + x.EventMap : ''))));
+      rc(box, h('b', null, 'Rangliste von Swiss Orienteering'), near.length ? null : msg('Am ' + fmtD(r.datum) + ' ist kein Lauf mit Rangliste verzeichnet. Zur Auswahl stehen alle Läufe ' + year + '.'),
+        h('div', { class: 'row', style: 'margin-top:8px' }, h('label', { style: 'flex:1;min-width:220px' }, 'Lauf', sel), h('button', { onclick: () => pick(list.find(x => String(x.ResultListID) === sel.value)) }, 'Weiter'), h('button', { class: 'ghost', onclick: start }, 'Abbrechen')));
+    } catch (e) { rc(box, msg('Die Ranglisten konnten nicht geladen werden: ' + e.message), h('button', { class: 'ghost mini', onclick: start }, 'Zurück')); }
+  }
+  async function pick(ev) {
+    rc(box, msg('Rangliste «' + ev.EventName + '» wird geladen …'));
+    try {
+      const kats = solv.parse(await solv.csv(ev.ResultListID)), names = Object.keys(kats); if (!names.length) throw new Error('Die Rangliste ist leer.');
+      const mine = LS.get('solvName', ''), lc = s0 => String(s0).toLowerCase();
+      let kat0 = r.kategorie && kats[r.kategorie] ? r.kategorie : names[0];
+      if (mine) { const k = names.find(n => kats[n].some(x => lc(x.name) === lc(mine))); if (k) kat0 = k; }
+      const kSel = h('select', { 'aria-label': 'Kategorie' }, names.map(n => h('option', { selected: n === kat0 }, n))), pSel = h('select', { 'aria-label': 'Läuferin oder Läufer' });
+      const fill = () => rc(pSel, kats[kSel.value].map((x, i) => h('option', { value: i, selected: mine && lc(x.name) === lc(mine) }, (x.rang ? x.rang + '. ' : '') + x.name + (x.zeit ? ' · ' + fmtT(x.zeit) : ''))));
+      kSel.addEventListener('change', fill); fill();
+      rc(box, h('b', null, ev.EventName), h('div', { class: 'grid2', style: 'margin-top:8px' }, h('label', null, 'Kategorie', kSel), h('label', null, 'Läuferin oder Läufer', pSel)),
+        h('div', { class: 'row end', style: 'margin-top:10px' }, h('button', { class: 'ghost', onclick: start }, 'Abbrechen'), h('button', { onclick: async () => {
+          const list = kats[kSel.value], me = list[Number(pSel.value)]; if (!me) return;
+          if (me.legs.some(z => !(z > 0))) { toast('Bei diesem Eintrag fehlen Zwischenzeiten (Posten nicht gestempelt oder nicht klassiert). Die Zeiten können nicht übernommen werden.', 7000); return; }
+          if ((r.posten || []).length && !await ask('Zwischenzeiten ersetzen?', 'Die erfassten Zeiten werden durch die Rangliste ersetzt. Fehlerarten und Notizen bleiben, wenn die Postenzahl gleich ist.', 'Ersetzen', 'Abbrechen')) return;
+          const best = solv.best(list, me), old = (r.posten || []).length === me.legs.length ? r.posten : [], win = list.find(x => x.rang === 1);
+          r.posten = me.legs.map((z, i) => ({ zeit: z, best: best[i], fehler: old[i]?.fehler || '', notiz: old[i]?.notiz || '', verlust: old[i]?.verlust ?? null }));
+          r.art = 'Wettkampf'; r.zeitenGps = false; r.kategorie = me.kat; r.laufzeit = fmtT(me.zeit); r.rang = me.rang; r.teilnehmer = list.filter(x => x.rang).length || list.length;
+          r.rueckstand = win && win.zeit && me.zeit ? fmtT(me.zeit - win.zeit) : ''; if (me.km) r.km = me.km; if (me.hm) r.hm = me.hm;
+          if (!r.anlass) r.anlass = ev.EventName; if (!r.ort) r.ort = ev.EventMap || ev.EventCity || '';
+          r.solv = { id: ev.ResultListID, name: me.name, kat: me.kat }; LS.set('solvName', me.name); r.gpsOffset = null; r.gpsManual = false;
+          changed(); toast(me.legs.length + ' Teilstrecken aus der Rangliste übernommen'); done();
+        } }, 'Übernehmen')));
+    } catch (e) { rc(box, msg('Die Rangliste konnte nicht geladen werden: ' + e.message), h('button', { class: 'ghost mini', onclick: start }, 'Zurück')); }
+  }
+  start(); return box;
+}
 function parseList(t) { return String(t).split(/[\n\t;, ]+/).map(x => x.trim()).filter(Boolean).map(parseT); }
 function legsFrom(list, cum) { if (!cum) return list; return list.map((v, i) => v - (i ? list[i - 1] : 0)); }
 views.olEdit = (el, id) => {
@@ -672,6 +734,7 @@ views.olEdit = (el, id) => {
     h('div', { class: 'card' }, fields, train ? null : h('label', { style: 'display:flex;gap:10px;align-items:center;margin-top:12px' }, chk, 'Stempel nicht registriert oder nachgestempelt'), h('label', { style: 'margin-top:12px' }, 'Technikfokus', fokus), h('label', { style: 'margin-top:12px' }, 'Notizen zum Lauf (Routenwahlen, Erkenntnisse)', note)),
     window.TA.olExtra ? window.TA.olExtra(r, drawLegs) : null,
     h('h2', null, train ? 'Zwischenzeiten (optional)' : 'Zwischenzeiten'),
+    train ? null : solvBox(r, () => render()),
     h('div', { class: 'card' },
       train ? h('p', { class: 'small' }, 'Für Trainings ohne SI braucht es hier keine Eingabe. Oben «Route einpassen», Posten setzen und «Postenzeiten aus GPS» wählen, dann erscheinen die Teilstrecken hier.') : null,
       h('p', { class: 'muted small' }, 'Teilstrecken aus SportIdent-Auszug, WinSplits oder Livelox einfügen, eine Zeit pro Zeile (auch durch Tab oder Leerzeichen getrennt). Beste Zeiten = schnellste Teilstrecke im Feld oder der Kategorie.'),
