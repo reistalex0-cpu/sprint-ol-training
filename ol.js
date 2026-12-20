@@ -266,6 +266,26 @@ T.olExtra = (r, drawLegs) => {
     busy = false; file.value = '';
   });
 
+  /* Kartenbild um 90 Grad drehen. Bahn und Referenzpunkte drehen mit, das Bild wird neu gespeichert. */
+  async function rotate(cw) {
+    if (!imgUrl || !r.karte || busy) return; busy = true;
+    try {
+      const img = new Image(); img.src = imgUrl; await img.decode();
+      const w0 = r.karte.w, h0 = r.karte.h, cv = document.createElement('canvas'); cv.width = h0; cv.height = w0;
+      const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+      if (cw) { c.translate(h0, 0); c.rotate(Math.PI / 2); } else { c.translate(0, w0); c.rotate(-Math.PI / 2); }
+      c.drawImage(img, 0, 0, w0, h0);
+      const blob = await toJpeg(cv, .92), turn = p => cw ? [h0 - p[1], p[0]] : [p[1], w0 - p[0]];
+      r.bahn = r.bahn.map(turn); r.ref.forEach(q => { q.img = turn(q.img); }); if (pend) pend = turn(pend);
+      await kSet(r.id, blob); let inStore = false;
+      if (store.ready()) { try { await store.putFile('karten', r.id + '.jpg', blob); inStore = true; } catch (e) { toast('Ablage im Speicherordner fehlgeschlagen: ' + e.message, 6000); } }
+      r.karte = { ...r.karte, w: h0, h: w0, imOrdner: inStore }; T.changed();
+      URL.revokeObjectURL(imgUrl); imgUrl = URL.createObjectURL(blob);
+      initMap(); drawTools();
+    } catch (e) { console.error(e); toast('Das Bild konnte nicht gedreht werden: ' + e.message, 6000); }
+    busy = false;
+  }
+
   /* GPS-Einheit wählen */
   const actSel = h('select', { id: 'ol_akt', 'aria-label': 'GPS-Aufzeichnung', style: 'max-width:340px' }, h('option', { value: '' }, icu.ok() ? 'GPS-Aufzeichnung wählen …' : 'intervals.icu nicht verbunden'));
   const useTrack = async id => {
@@ -293,6 +313,7 @@ T.olExtra = (r, drawLegs) => {
         r.bahn.length ? h('button', { class: 'danger mini', onclick: async () => { if (await ask('Bahn löschen?', 'Alle gesetzten Punkte werden entfernt.', 'Löschen', 'Abbrechen')) { r.bahn = []; T.changed(); refit(); } } }, 'Bahn löschen') : null] : null,
       P && fit && fit.ref && r.bahn.length >= 2 && !refOn ? h('button', { class: 'mini', title: 'Zeit an jedem Posten aus der GPS-Spur bestimmen (für Trainings ohne SI)', onclick: async () => { if (legs().length && !r.zeitenGps && !await ask('Zwischenzeiten ersetzen?', 'Die erfassten Zwischenzeiten werden durch die Zeiten aus der GPS-Spur ersetzt.', 'Ersetzen', 'Abbrechen')) return; derive(); } }, 'Postenzeiten aus GPS') : null,
       P && legs().length && !refOn ? [h('label', { style: 'display:flex;gap:6px;align-items:center' }, 'Start bei Sekunde', offIn), r.karte && nCtl() >= 3 && !r.ref.length ? h('button', { class: 'ghost mini', onclick: () => { r.gpsManual = false; refit(true); toast('GPS-Spur neu eingepasst'); } }, 'Automatisch einpassen') : null, legSel] : null,
+      r.karte && imgUrl && !refOn ? [h('button', { class: 'ghost mini', title: 'Kartenbild 90 Grad nach links drehen', 'aria-label': 'Kartenbild nach links drehen', onclick: () => rotate(false) }, '↺ Drehen'), h('button', { class: 'ghost mini', title: 'Kartenbild 90 Grad nach rechts drehen', 'aria-label': 'Kartenbild nach rechts drehen', onclick: () => rotate(true) }, '↻ Drehen')] : null,
       r.karte ? h('button', { class: 'danger mini', onclick: async () => { if (!await ask('Karte entfernen?', 'Das Kartenbild und die eingezeichnete Bahn werden gelöscht.', 'Entfernen', 'Abbrechen')) return; await kSet(r.id, null); if (store.ready()) store.delFile('karten', r.id + '.jpg').catch(() => {}); r.karte = null; r.bahn = []; r.ref = []; imgUrl = null; if (refOn) setRef(false); T.changed(); initMap(); drawTools(); } }, 'Karte entfernen') : null);
   }
 
