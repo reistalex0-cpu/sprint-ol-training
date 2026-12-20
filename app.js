@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.10.0';
+const VERSION = '2.11.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -138,7 +138,7 @@ function toast(msg, ms = 3000) {
 
 /* ---------- Daten ---------- */
 function emptyData() {
-  return { schema: 1, aktualisiert: new Date().toISOString(), profil: { text: '' }, werte: {}, phasen: [], wochen: [], plan: [], anlaesse: [], aufgaben: [], reise: '', lawinen: { regionen: [{ name: 'Alpstein, Alvier (Säntis)', id: '3222' }, { name: 'Appenzeller Alpen (Kronberg)', id: '3211' }] }, tagebuch: [], ollaeufe: [] };
+  return { schema: 1, aktualisiert: new Date().toISOString(), profil: { text: '' }, werte: {}, phasen: [], wochen: [], plan: [], anlaesse: [], aufgaben: [], reise: '', lawinen: { regionen: [{ name: 'Alpstein, Alvier (Säntis)', id: '3222' }, { name: 'Appenzeller Alpen (Kronberg)', id: '3211' }] }, tagebuch: [], ollaeufe: [], auftraege: [] };
 }
 function normalize(d) {
   const e = emptyData();
@@ -212,6 +212,7 @@ const folder = {
     try { const d = await this.dir.getDirectoryHandle(sub); return await (await d.getFileHandle(name)).getFile(); } catch (e) { if (e.name === 'NotFoundError') return null; throw e; }
   },
   async delFile(sub, name) { try { const d = await this.dir.getDirectoryHandle(sub); await d.removeEntry(name); } catch {} },
+  async listFiles(sub) { try { const d = await this.dir.getDirectoryHandle(sub), out = []; for await (const [n, hd] of d.entries()) if (hd.kind === 'file') out.push(n); return out; } catch { return []; } },
   label() { return this.dir ? 'Ordner «' + this.dir.name + '»' : 'Ordner'; }
 };
 
@@ -320,6 +321,11 @@ const drive = {
     const pid = await this.sub(sub); if (!pid) return;
     const f = await this.find(name, pid); if (f) await this.req(this.api + '/' + f.id, { method: 'DELETE' });
   },
+  async listFiles(sub) {
+    const pid = await this.sub(sub); if (!pid) return [];
+    const q = "'" + pid + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'";
+    return ((await (await this.req(this.api + '?pageSize=100&orderBy=name&fields=files(id,name)&q=' + encodeURIComponent(q))).json()).files || []).map(f => f.name);
+  },
   label() { return 'Google Drive «' + LS.get('drivePath', '02_Sport/Trainingsapp') + '»'; }
 };
 
@@ -329,7 +335,8 @@ const store = {
   ready() { return this.impl().ready(); },
   putFile(a, b, c) { return this.impl().putFile(a, b, c); },
   getFile(a, b) { return this.impl().getFile(a, b); },
-  delFile(a, b) { return this.impl().delFile(a, b); }
+  delFile(a, b) { return this.impl().delFile(a, b); },
+  listFiles(a) { return this.impl().listFiles(a); }
 };
 let baseMod = LS.get('baseMod', null);
 /* Abgleich zwischen Geräten: «base» ist der Stand beim letzten Laden oder Speichern. Hat ein anderes Gerät inzwischen gespeichert,

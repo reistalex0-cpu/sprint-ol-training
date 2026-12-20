@@ -268,6 +268,72 @@ async function importWorkouts(file) {
   icu.clear(); toast(err ? ok + ' übertragen, dann Fehler: ' + err : ok + ' Einheiten in intervals.icu eingetragen', 7000); T.render(); return ok;
 }
 
+/* ---------- Aufträge von Claude ----------
+   Claude kann von aussen nicht selbst nach intervals.icu schreiben (der Schlüssel liegt nur im Browser der Person).
+   Stattdessen legt Claude Auftragsdateien in den Unterordner «auftraege» des Speicherordners. Das Portal führt sie aus,
+   sobald es geöffnet und mit Speicher und intervals.icu verbunden ist. Erlaubt sind nur geplante Einheiten und Notizen
+   ab heute (anlegen, ändern, löschen). Jeder Auftrag wird über seine Kennung genau einmal ausgeführt. */
+let ordersBusy = false;
+async function processOrders() {
+  if (ordersBusy || !LS.get('orders', true) || !T.store.ready() || !icu.ok()) return;
+  ordersBusy = true;
+  try {
+    const names = (await T.store.listFiles('auftraege')).filter(n => /\.json$/i.test(n)).sort().slice(0, 20);
+    const t = today(), okD = x => /^\d{4}-\d{2}-\d{2}$/.test(x || ''), norm = x => String(x || '').trim().toLowerCase();
+    for (const fn of names) {
+      let j; try { const b = await T.store.getFile('auftraege', fn); if (!b) continue; j = JSON.parse(await b.text()); } catch { continue; }
+      if (!j || j.typ !== 'trainingsportal-auftrag' || !j.id || !Array.isArray(j.aktionen)) continue;
+      const done = T.data.auftraege || (T.data.auftraege = []);
+      if (done.some(q => q.id === String(j.id))) { T.store.delFile('auftraege', fn).catch(() => {}); continue; }
+      const acts = j.aktionen.slice(0, 40).filter(a => okD(a.datum) && (a.name || (a.art === 'loeschen' && a.sport))), log = [];
+      const dates = acts.flatMap(a => [a.datum, a.neu && okD(a.neu.datum) ? a.neu.datum : null]).filter(Boolean).sort();
+      let have = []; if (dates.length) have = await icu.get('events', dates[0], dates[dates.length - 1], true);
+      const find = (d, n, sp) => have.filter(e => dOf(e) === d && !isRaceEv(e) && (n ? norm(e.name) === norm(n) : e.category === 'WORKOUT' && e.type === sp));
+      const body = w => { const b = {}; if (okD(w.datum)) b.start_date_local = w.datum + 'T00:00:00'; if (w.name) b.name = String(w.name).slice(0, 200); if (w.beschreibung != null) b.description = String(w.beschreibung).slice(0, 6000);
+        if (w.sport === 'Note') b.category = 'NOTE'; else if (w.sport) { if (!SPORT[w.sport]) throw new Error('Sportart unbekannt: ' + w.sport); b.category = 'WORKOUT'; b.type = w.sport; }
+        if (w.minuten != null && w.sport !== 'Note') b.moving_time = Math.round(Number(w.minuten) * 60) || 0; return b; };
+      const J = { 'Content-Type': 'application/json' };
+      for (const a of acts) {
+        const lab = fmtDs(a.datum) + ' «' + (a.name || 'alle Einheiten ' + sportName(a.sport)) + '»';
+        try {
+          if (a.datum < t) { log.push(lab + ': übersprungen, liegt in der Vergangenheit'); continue; }
+          if (a.art === 'anlegen') {
+            if (find(a.datum, a.name).length) { log.push(lab + ': schon vorhanden'); continue; }
+            if (!a.sport) throw new Error('Sportart fehlt');
+            const r = await icu.req('/events', { method: 'POST', headers: J, body: JSON.stringify(body(a)) }); have.push({ id: r?.id, start_date_local: a.datum + 'T00:00:00', name: a.name, category: a.sport === 'Note' ? 'NOTE' : 'WORKOUT' }); log.push(lab + ': angelegt');
+          } else if (a.art === 'loeschen') {
+            const m = find(a.datum, a.name, a.sport).filter(e => !e.paired_activity_id); if (!m.length) { log.push(lab + ': nicht gefunden, nichts gelöscht'); continue; }
+            for (const e of m) { await icu.req('/events/' + encodeURIComponent(e.id), { method: 'DELETE' }); have = have.filter(x => x !== e); } log.push(lab + ': gelöscht');
+          } else if (a.art === 'aendern') {
+            const m = find(a.datum, a.name)[0]; if (!m || !a.neu) { log.push(lab + ': nicht gefunden, nichts geändert'); continue; }
+            if (a.neu.datum && (!okD(a.neu.datum) || a.neu.datum < t)) throw new Error('neues Datum ungültig');
+            await icu.req('/events/' + encodeURIComponent(m.id), { method: 'PUT', headers: J, body: JSON.stringify(body({ ...a.neu, sport: a.neu.sport })) }); if (a.neu.name) m.name = a.neu.name; if (a.neu.datum) m.start_date_local = a.neu.datum + 'T00:00:00'; log.push(lab + ': geändert');
+          } else log.push(lab + ': unbekannte Aktion');
+        } catch (e) { log.push(lab + ': Fehler, ' + e.message); }
+      }
+      done.push({ id: String(j.id), titel: String(j.titel || '').slice(0, 120), am: new Date().toISOString(), ergebnis: log }); while (done.length > 40) done.shift();
+      icu.clear(); T.changed(); T.store.delFile('auftraege', fn).catch(() => {});
+      toast('Auftrag von Claude ausgeführt' + (j.titel ? ' («' + j.titel + '»)' : '') + ': ' + log.length + (log.length === 1 ? ' Schritt' : ' Schritte') + '. Details unter Einstellungen.', 9000);
+      if (/^#?(heute|kalender)?$/.test(location.hash.replace('#', ''))) T.render();
+    }
+  } catch (e) { console.warn('Aufträge', e); }
+  ordersBusy = false;
+}
+addEventListener('ta-store-ready', () => setTimeout(processOrders, 2500));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(processOrders, 3000); });
+setInterval(() => { if (document.visibilityState === 'visible') processOrders(); }, 60000);
+setTimeout(processOrders, 4000);
+T.processOrders = processOrders;
+{ const base = views.einstellungen;
+  views.einstellungen = (el, ...r) => { base(el, ...r);
+    const list = (T.data.auftraege || []).slice(-5).reverse(), on = h('input', { type: 'checkbox', style: 'width:auto;min-height:0' }); on.checked = LS.get('orders', true);
+    on.addEventListener('change', () => { LS.set('orders', on.checked); toast(on.checked ? 'Aufträge werden automatisch ausgeführt' : 'Aufträge werden nicht mehr ausgeführt'); if (on.checked) processOrders(); });
+    el.append(h('section', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Aufträge von Claude'),
+      h('p', { class: 'muted small' }, 'Claude legt Planänderungen als Auftrag in den Unterordner «auftraege» des Speicherordners. Das Portal überträgt sie nach intervals.icu, sobald es geöffnet und verbunden ist. Betroffen sind nur geplante Einheiten und Notizen ab heute, nie absolvierte Einheiten.'),
+      h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px' }, on, 'Aufträge automatisch ausführen'),
+      list.length ? h('ul', { class: 'list', style: 'margin-top:8px' }, list.map(q => h('li', null, h('div', { style: 'flex:1' }, h('b', null, q.titel || q.id), h('div', { class: 'small muted' }, new Date(q.am).toLocaleString('de-CH', { dateStyle: 'short', timeStyle: 'short' })), h('ul', { class: 'small', style: 'margin:4px 0 0;padding-left:18px' }, q.ergebnis.map(x => h('li', { style: 'display:list-item;border:0;padding:0' }, x))))))) : h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Noch kein Auftrag ausgeführt.')));
+  }; }
+
 /* ---------- Kalender ---------- */
 const isMob = () => matchMedia('(max-width:900px)').matches;
 const calHome = () => addDays(monday(today()), isMob() ? 0 : -7);
