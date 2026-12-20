@@ -162,15 +162,24 @@ views.heute = el => {
   const d = T.data, t = today();
   /* Am Handy ist der Chat ein eigener Reiter (views.chat), auf dem grossen Bildschirm steht er auf der Startseite. */
   const chatBox = isMob() ? null : chatSection();
-
   const race = T.nextRaces(1, ['A'])[0] || T.nextRaces(1)[0];
-  const ph = T.curPhase(), wk = T.curWeek();
-  const kp = h('div', { class: 'kpis' },
-    race ? kpi(Math.max(0, daysBetween(t, race.von)) + ' T', 'bis ' + race.name) : null,
-    ph ? kpi(ph.name, 'Phase bis ' + fmtDs(ph.bis)) : null,
-    (tp0 => tp0 ? kpi(tp0.reduziert ? 'Tapering reduziert' : 'Tapering', 'für ' + tp0.anlass.name, tp0.reduziert ? 'var(--warn)' : 'var(--race)') : null)(T.taperAt(t)));
-  const fit = h('div', { class: 'kpis', style: 'margin-top:8px' });
-  const weekBox = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Diese Woche'), h('p', { class: 'muted small' }, wk ? 'Soll: ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total. ' + (wk.bemerkung || '') : 'Kein Wochenziel erfasst.'));
+  const ph = T.curPhase(), wk = T.curWeek(), tp0 = T.taperAt(t);
+  const dRace = race ? Math.max(0, daysBetween(t, race.von)) : null;
+  const tile = (lab, pill, ...k) => h('section', { class: 'card tile' }, h('div', { class: 'spread' }, h('span', { class: 'lab' }, lab), pill ? h('span', { class: 'pill' }, pill) : null), k);
+  const row = (l, v, sub) => v === '' || v == null ? null : h('div', { class: 'trow' }, h('div', null, l, sub ? h('div', { class: 'small muted' }, sub) : null), h('b', null, v));
+
+  /* Kopf: Tagesfazit in einem Satz */
+  const line1 = h('span', null, 'Trainingsportal.'), sub = h('p', { class: 'muted hero-s' }, icu.ok() ? 'Werte werden geladen …' : 'intervals.icu ist noch nicht verbunden.');
+  const hero = h('header', { class: 'hero' },
+    h('div', { class: 'eyebrow' }, [T.parseD(t).toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' }), ph ? 'Phase ' + ph.name : '', tp0 ? (tp0.reduziert ? 'Tapering reduziert' : 'Tapering') + ' für ' + tp0.anlass.name : ''].filter(Boolean).join(' · ')),
+    h('h1', { class: 'hero-t' }, line1, h('br'), race ? (dRace ? 'Noch ' + dRace + (dRace === 1 ? ' Tag' : ' Tage') + ' bis ' + race.name + '.' : race.name + ' ist heute.') : 'Kein Anlass geplant.'), sub);
+
+  const formBox = tile('Form', null, h('p', { class: 'muted small' }, icu.ok() ? 'Lade …' : 'Braucht die Verbindung zu intervals.icu.'));
+  const volBox = tile('Wochenumfang', wk && wk.total != null ? 'Soll ' + wk.total + ' h' : null, h('p', { class: 'muted small' }, wk ? 'Soll: ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total. ' + (wk.bemerkung || '') : 'Kein Wochenziel erfasst.'));
+  const lastBox = tile('Letzte Einheit', null, h('p', { class: 'muted small' }, icu.ok() ? 'Lade …' : 'Braucht die Verbindung zu intervals.icu.'));
+  const raceBox1 = tile('Nächster Anlass', race ? 'Stufe ' + race.prio : null, race ? [h('div', { class: 'big' }, dRace, h('small', null, dRace === 1 ? ' Tag' : ' Tage')), h('div', { style: 'font-weight:600' }, race.name), h('div', { class: 'small muted' }, fmtD(race.von) + (race.bis && race.bis !== race.von ? ' bis ' + fmtD(race.bis) : '')), h('p', { class: 'small muted', style: 'margin-top:8px' }, T.prioInfo(race.prio).text)] : h('p', { class: 'muted small' }, 'Kein Anlass erfasst.'));
+  const loadBox = tile('Belastung', '6 Wochen', h('p', { class: 'muted small' }, icu.ok() ? 'Lade …' : 'Braucht die Verbindung zu intervals.icu.'));
+
   const dayBox = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Nächste Einheiten'));
   const tasks = d.aufgaben.filter(a => !a.erledigt).sort((a, b) => (a.faellig || '9') < (b.faellig || '9') ? -1 : 1).slice(0, 5);
   const taskBox = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, 'Offene Aufgaben'), h('a', { href: '#aufgaben', class: 'small' }, 'Alle')),
@@ -178,18 +187,53 @@ views.heute = el => {
   const races = T.nextRaces(4);
   const raceBox = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, 'Anlässe'), h('a', { href: '#anlaesse', class: 'small' }, 'Alle')),
     h('ul', { class: 'list' }, races.map(a => h('li', null, h('span', { class: 'date' }, fmtDs(a.von)), h('div', { style: 'flex:1' }, a.name, ' ', h('span', { class: 'tag prio' + a.prio }, a.prio), h('div', { class: 'small muted' }, T.prioInfo(a.prio).text)), h('span', { class: 'small muted' }, daysBetween(t, a.von) > 0 ? daysBetween(t, a.von) + ' T' : 'jetzt')))));
-  rc(el, h('div', { class: chatBox ? 'home' : null }, chatBox, h('div', { style: 'display:grid;gap:12px' }, h('div', null, kp, fit), weekBox, dayBox, raceBox, taskBox)));
+  rc(el, hero, h('div', { class: 'tiles' }, formBox, volBox, lastBox, raceBox1, loadBox),
+    h('div', { class: chatBox ? 'home' : null, style: 'margin-top:14px' }, chatBox, h('div', { style: 'display:grid;gap:14px' }, dayBox, raceBox, taskBox)));
 
   if (!icu.ok()) { dayBox.append(T.noIcu()); return; }
-  const mo = monday(t);
-  icu.get('wellness', addDays(t, -8), t).then(w => {
-    const ww = w.filter(x => x.ctl != null), last = ww[ww.length - 1]; if (!last) return;
-    fit.className = ''; rc(fit, fitTiles(last, ww.find(x => x.id >= addDays(last.id, -7) && x.id < last.id)));
-  }).catch(() => {});
-  Promise.all([icu.get('activities', mo, t), icu.get('events', t, addDays(t, 6))]).then(([ac, ev]) => {
-    const run = ac.filter(a => isRun(a.type)).reduce((x, a) => x + (a.moving_time || 0), 0), tot = ac.reduce((x, a) => x + (a.moving_time || 0), 0);
+  const mo = monday(t), body = (box, ...k) => { while (box.children.length > 1) box.lastChild.remove(); box.append(...k.flat(Infinity).filter(Boolean)); };
+
+  icu.get('wellness', addDays(t, -42), t).then(w => {
+    const W = w.filter(x => x.ctl != null).sort((a, b) => a.id < b.id ? -1 : 1), now = W[W.length - 1];
+    if (!now) { sub.textContent = 'Noch keine Fitnesswerte in intervals.icu.'; body(formBox, h('p', { class: 'muted small' }, 'Noch keine Werte.')); body(loadBox, h('p', { class: 'muted small' }, 'Noch keine Werte.')); return; }
+    const prev = W.find(x => x.id >= addDays(now.id, -7) && x.id < now.id), f = now.ctl - now.atl, fi = formInfo(f), dc = prev ? now.ctl - prev.ctl : null;
+    line1.textContent = { 'Überlastet': 'Die Ermüdung ist sehr hoch.', 'Im Aufbau': 'Sie sind im Aufbau.', 'Ausgeglichen': 'Belastung und Erholung sind im Gleichgewicht.', 'Frisch': 'Sie sind frisch.', 'Sehr frisch': 'Sie sind sehr frisch.' }[fi[0]];
+    const sleep = now.sleepSecs ? Math.floor(now.sleepSecs / 3600) + ' h ' + String(Math.round(now.sleepSecs % 3600 / 60)).padStart(2, '0') : '';
+    sub.textContent = ['Form ' + (f > 0 ? '+' : '') + num(f) + ', ' + fi[0].toLowerCase(), 'Fitness ' + num(now.ctl), 'Ermüdung ' + num(now.atl), now.restingHR ? 'Ruhepuls ' + now.restingHR : '', now.hrv ? 'HRV ' + num(now.hrv) + ' ms' : '', sleep ? 'Schlaf ' + sleep : ''].filter(Boolean).join(' · ');
+    /* Ring: Lage der Form auf der Skala von -40 (überlastet) bis +30 (sehr frisch) */
+    const R = 62, C = 2 * Math.PI * R, frac = Math.min(1, Math.max(.03, (f + 40) / 70));
+    const ring = s('svg', { class: 'ring', viewBox: '0 0 160 160', role: 'img', 'aria-label': 'Form ' + num(f) + ', ' + fi[0] },
+      s('circle', { cx: 80, cy: 80, r: R, fill: 'none', stroke: 'var(--line)', 'stroke-width': 11 }),
+      s('circle', { cx: 80, cy: 80, r: R, fill: 'none', stroke: fi[2] === 'var(--ink)' ? 'var(--pri)' : fi[2], 'stroke-width': 11, 'stroke-linecap': 'round', 'stroke-dasharray': (frac * C).toFixed(1) + ' ' + C.toFixed(1), transform: 'rotate(-90 80 80)' }),
+      s('text', { x: 80, y: 88, 'text-anchor': 'middle', class: 'ring-v' }, (f > 0 ? '+' : '') + num(f)), s('text', { x: 80, y: 110, 'text-anchor': 'middle', class: 'ring-l' }, fi[0].toUpperCase()));
+    formBox.querySelector('.spread').append(h('span', { class: 'pill' }, fi[0]));
+    body(formBox, ring, h('p', { class: 'small muted', style: 'text-align:center;margin:2px 0 10px' }, 'Fitness minus Ermüdung. ' + fi[1]),
+      row('Fitness', num(now.ctl), 'Trainingsstand, Mittel der letzten 6 Wochen.' + (dc != null ? ' ' + (Math.abs(dc) < 0.5 ? 'Stabil' : (dc > 0 ? 'Steigt: +' : 'Sinkt: ') + dc.toFixed(1)) + ' in 7 Tagen.' : '')),
+      row('Ermüdung', num(now.atl), 'Belastung der letzten 7 Tage. ' + (now.atl > now.ctl * 1.3 ? 'Deutlich über Ihrem Trainingsstand.' : now.atl > now.ctl + 1 ? 'Etwas über Ihrem Trainingsstand.' : now.atl < now.ctl - 1 ? 'Unter Ihrem Trainingsstand.' : 'Auf Höhe Ihres Trainingsstands.')),
+      row('Ruhepuls', now.restingHR || ''), row('HRV', now.hrv ? num(now.hrv) + ' ms' : ''), row('Schlaf', sleep),
+      h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'Skala Form: unter -30 überlastet, -30 bis -10 im Aufbau, -10 bis +5 ausgeglichen, +5 bis +20 frisch (Wettkampf), darüber sehr frisch.'));
+    const from = W[0].id;
+    body(loadBox, lineChart(W.map(q => daysBetween(from, q.id)), [{ y: W.map(q => q.ctl), color: 'var(--ctl)', label: 'Fitness', w: 2.4, fill: true }, { y: W.map(q => q.atl), color: 'var(--atl)', label: 'Ermüdung', w: 1.4 }], { h: 130, xfmt: v => fmtDs(addDays(from, v)), label: 'Fitness und Ermüdung der letzten 6 Wochen' }),
+      h('div', { class: 'row small', style: 'gap:14px;margin-top:4px' }, h('span', null, h('b', { style: 'color:var(--ctl)' }, '● '), 'Fitness ' + num(now.ctl)), h('span', null, h('b', { style: 'color:var(--atl)' }, '● '), 'Ermüdung ' + num(now.atl)), now.rampRate != null ? h('span', { class: 'muted' }, 'Steigerung ' + (now.rampRate > 0 ? '+' : '') + num(now.rampRate, 1) + ' pro Woche') : null),
+      h('a', { href: '#fitness', class: 'small' }, 'Zur Fitness-Ansicht'));
+  }).catch(() => { sub.textContent = 'Die Fitnesswerte konnten nicht geladen werden.'; });
+
+  Promise.all([icu.get('activities', addDays(t, -14), t), icu.get('events', t, addDays(t, 6))]).then(([all, ev]) => {
+    const ac = all.filter(a => dOf(a) >= mo), run = ac.filter(a => isRun(a.type)).reduce((x, a) => x + (a.moving_time || 0), 0), tot = ac.reduce((x, a) => x + (a.moving_time || 0), 0);
     const bar = (ist, soll, l) => h('div', { class: 'hbar' }, h('span', null, l), h('div', { class: 'bar' }, h('i', { style: 'width:' + (soll ? Math.min(100, ist / 3600 / soll * 100) : 0) + '%' })), h('span', null, hrs(ist) + (soll ? ' / ' + soll + ' h' : ' h')));
-    weekBox.append(bar(run, wk?.lauf, 'Laufen'), bar(tot, wk?.total, 'Total'));
+    const days = [0, 1, 2, 3, 4, 5, 6].map(i => { const dd = addDays(mo, i); return { dd, sec: ac.filter(a => dOf(a) === dd).reduce((x, a) => x + (a.moving_time || 0), 0) }; }), mx = Math.max(1, ...days.map(q => q.sec));
+    body(volBox, h('div', { class: 'big' }, hrs(tot), h('small', null, ' h')), h('div', { class: 'small muted' }, 'Woche ab ' + fmtDs(mo) + ', ' + ac.length + (ac.length === 1 ? ' Einheit' : ' Einheiten')),
+      h('div', { class: 'daybars', role: 'img', 'aria-label': 'Trainingszeit pro Tag: ' + days.map((q, i) => 'MDMDFSS'[i] + ' ' + (dur(q.sec) || '0')).join(', ') }, days.map((q, i) => h('div', { class: q.dd === t ? 'on' : null, title: fmtDs(q.dd) + ': ' + (dur(q.sec) || 'kein Training') }, h('i', { style: 'height:' + (q.sec ? Math.max(6, q.sec / mx * 100) : 0) + '%' }), h('span', null, 'MDMDFSS'[i])))),
+      bar(run, wk?.lauf, 'Laufen'), bar(tot, wk?.total, 'Total'), wk?.bemerkung ? h('p', { class: 'small muted', style: 'margin:6px 0 0' }, wk.bemerkung) : null);
+    const last = all.filter(a => a.type).sort((a, b) => a.start_date_local < b.start_date_local ? 1 : -1)[0];
+    if (!last) body(lastBox, h('p', { class: 'muted small' }, 'In den letzten 14 Tagen wurde nichts aufgezeichnet.'));
+    else {
+      const th = h('div', { class: 'route' });
+      lastBox.querySelector('.spread').append(h('span', { class: 'pill' }, dOf(last) === t ? 'Heute' : fmtDs(dOf(last))));
+      body(lastBox, h('a', { href: '#akt-' + last.id, class: 'routelink', 'aria-label': 'Einheit öffnen: ' + (last.name || sportName(last.type)) }, th), h('div', { style: 'font-weight:600;margin-top:8px' }, last.name || sportName(last.type)),
+        h('div', { class: 'small muted' }, [sportName(last.type), km(last.distance), dur(last.moving_time), speedOrPace(last), last.average_heartrate ? Math.round(last.average_heartrate) + ' Puls' : '', last.total_elevation_gain ? '+' + Math.round(last.total_elevation_gain) + ' m' : '', last.icu_training_load ? 'Load ' + last.icu_training_load : ''].filter(Boolean).join(' · ')));
+      lazyThumb(last, th);
+    }
     const list = ev.filter(e => !e.paired_activity_id).sort((a, b) => a.start_date_local < b.start_date_local ? -1 : 1).slice(0, 7);
     dayBox.append(list.length ? h('ul', { class: 'list' }, list.map(e => h('li', null, h('span', { class: 'date' }, dOf(e) === t ? 'Heute' : fmtDs(dOf(e))),
       h('div', { style: 'flex:1' }, h('a', { href: '#plan-' + e.id }, h('b', null, e.name || sportName(e.type))), h('div', { class: 'small muted' }, [e.category === 'NOTE' ? 'Notiz' : sportName(e.type), dur(e.moving_time), e.icu_training_load ? 'Load ' + e.icu_training_load : ''].filter(Boolean).join(' · ')))))) : h('p', { class: 'muted small' }, 'In den nächsten 7 Tagen ist nichts geplant. Fragen Sie Claude im Chat nach einem Wochenvorschlag.'));
