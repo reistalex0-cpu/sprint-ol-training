@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.7.0';
+const VERSION = '2.7.1';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -323,6 +323,8 @@ async function save(force) {
 function setSync(t, cls) { const p = $('#syncState'); p.textContent = t; p.className = 'pill' + (cls ? ' ' + cls : ''); }
 function updateSync() {
   const ok = store.ready();
+  if (ok && !updateSync.was) setTimeout(() => dispatchEvent(new Event('ta-store-ready')), 0);
+  updateSync.was = ok;
   $('#btnGoogle').textContent = store.kind() === 'folder' ? (folder.dir ? 'Ordner freigeben' : 'Ordner wählen') : 'Mit Google verbinden';
   $('#btnGoogle').hidden = ok;
   if (!ok) setSync(dirty ? 'Noch nicht gespeichert' : 'Nicht verbunden', 'warn');

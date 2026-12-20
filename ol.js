@@ -11,6 +11,15 @@ function kdb() {
 async function kGet(id) { try { const db = await kdb(); return await new Promise(r => { const q = db.transaction('k').objectStore('k').get(id); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); } catch { return null; } }
 async function kSet(id, v) { try { const db = await kdb(); await new Promise(r => { const t = db.transaction('k', 'readwrite'); v == null ? t.objectStore('k').delete(id) : t.objectStore('k').put(v, id); t.oncomplete = r; t.onerror = r; }); } catch { /* nur Zwischenspeicher */ } }
 
+/* Kartenbilder, die nur auf diesem Gerät liegen (Upload ohne Verbindung zum Speicher), nachträglich in den Speicherordner übertragen, damit sie auf allen Geräten erscheinen. */
+let pushing = false;
+async function pushMaps() {
+  if (pushing || !store.ready()) return; pushing = true; let n = 0;
+  try { for (const r of T.data.ollaeufe || []) { if (!r.karte || r.karte.imOrdner) continue; const blob = await kGet(r.id); if (!blob) continue; await store.putFile('karten', r.id + '.jpg', blob); r.karte.imOrdner = true; n++; } } catch (e) { console.warn('Kartenbild nicht übertragen', e); }
+  pushing = false; if (n) { T.changed(); toast(n === 1 ? 'Kartenbild in den Speicherordner übertragen' : n + ' Kartenbilder in den Speicherordner übertragen', 5000); }
+}
+addEventListener('ta-store-ready', () => setTimeout(pushMaps, 2500));
+
 /* ---------- Datei zu JPEG ---------- */
 const MAXPX = 3000;
 async function fileToCanvas(file) {
@@ -332,9 +341,17 @@ T.olExtra = (r, drawLegs) => {
 
   (async () => {
     let blob = r.karte ? await kGet(r.id) : null;
-    if (!blob && r.karte && store.ready()) { try { blob = await store.getFile('karten', r.id + '.jpg'); if (blob) kSet(r.id, blob); } catch { /* unten gemeldet */ } }
-    if (r.karte && !blob) status.textContent = 'Das Kartenbild liegt nicht auf diesem Gerät. Bitte Speicher verbinden oder die Karte erneut hochladen.';
+    const fetchMap = async () => { if (!r.karte || !store.ready()) return null; try { const b = await store.getFile('karten', r.id + '.jpg'); if (b) kSet(r.id, b); return b; } catch { return null; } };
+    if (!blob) blob = await fetchMap();
+    const missing = () => { status.textContent = store.ready() ? 'Das Kartenbild wurde auf einem anderen Gerät hochgeladen und ist noch nicht im Speicherordner. Öffnen Sie das Trainingsportal auf jenem Gerät und warten Sie, bis «Automatisch gespeichert» erscheint. Das Bild wird dann übertragen und erscheint hier nach dem Neuladen.' : 'Das Kartenbild wird geladen, sobald der Speicher verbunden ist (oben auf «Verbinden» tippen).'; };
+    if (r.karte && !blob) {
+      missing();
+      /* Speicher war beim Öffnen noch nicht verbunden: Bild nachladen, sobald die Verbindung steht. */
+      const later = async () => { if (!sec.isConnected) { removeEventListener('ta-store-ready', later); return; } if (imgUrl) return; const b = await fetchMap(); if (b) { imgUrl = URL.createObjectURL(b); initMap(); drawTools(); removeEventListener('ta-store-ready', later); } else missing(); };
+      addEventListener('ta-store-ready', later);
+    }
     if (blob) imgUrl = URL.createObjectURL(blob);
+    if (blob && r.karte && !r.karte.imOrdner) pushMaps();
     if (r.icuId && icu.ok()) { try { P = await loadTrack(r.icuId); } catch { P = null; } }
     const start = () => { if (!sec.isConnected) return; initMap(); drawTools(); };
     sec.isConnected ? start() : requestAnimationFrame(() => requestAnimationFrame(start));
