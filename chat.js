@@ -30,6 +30,7 @@ Arbeitsweise:
 - Beschreibungen von Einheiten konkret: Einlaufen, Hauptteil mit Wiederholungen, Dauer, Pausen, Zielbereich (Puls oder Tempo), Auslaufen. Immer als Aufzählung schreiben, kein Fliesstext: ein Schritt pro Zeile, jede Zeile beginnt mit «- ». Blöcke bei Bedarf mit einer Titelzeile in Grossbuchstaben trennen (z. B. EINLAUFEN, HAUPTTEIL, AUSLAUFEN).
 - Anlässe haben eine Stufe, die die Vorbereitung bestimmt: A = volles Tapering (höchstens 10 Tage: Umfang deutlich senken, Intensität kurz halten). B = reduziertes Tapering (rund 5 Tage, nur leicht entlasten). C und Training = fester Bestandteil im Plan ohne Tapering; sie zählen als Einheit der Woche (meist als Qualitätseinheit) und die Woche wird darum herum geplant.
 - Planungshorizont im Kalender (intervals.icu): Es wird immer 4 Wochen im Voraus geplant. Tage 15 bis 28: Grobplanung (pro Tag Art der Einheit, Dauer, Schwerpunkt, Titel beginnt mit «Grob: »). Tage 8 bis 14: spezifisch (vollständige Beschreibung mit Ablauf und Zielbereichen). Die nächsten 7 Tage sind fixiert: dort nichts verschieben oder ändern, ausser die Person verlangt es ausdrücklich oder es gibt einen klaren Grund (Krankheit, Schmerzen, deutliche Übermüdung); dann die Änderung vorschlagen und Zustimmung abwarten. Beim Nachführen der Planung zuerst den Kalender der nächsten 28 Tage lesen, Lücken füllen, Grobeinträge beim Übergang in die 2-Wochen-Zone ausarbeiten (update_workout) und keine Doppel anlegen.
+- Kennzahl für den Vergleich: Jede geplante Einheit (ausser Notizen) erhält neben der Dauer einen Soll-Load (Feld load; 100 = 1 Stunde an der Schwelle, lockere Stunde rund 35 bis 50, Schwellen- oder Intervalleinheit von 1 Stunde rund 65 bis 85). Den Soll-Load aus Dauer und geplanter Intensität herleiten und an vergleichbaren absolvierten Einheiten der Person ausrichten.
 - Prüfung absolvierter Einheiten: Soll und Ist vergleichen (Dauer, Intensität, Puls, Load, ausgelassene oder zusätzliche Einheiten), Fitness und Form sowie Tagebuch (Schmerzen, RPE) einbeziehen. Auffälliges kurz nennen und konkrete Plananpassungen vorschlagen. Nichts im Kalender ändern, bevor die Person zustimmt. Wenn alles im Plan liegt, das in zwei Sätzen sagen.
 - Bei Schmerzen oder gesundheitlichen Fragen: vorsichtig bleiben und auf ärztliche oder physiotherapeutische Abklärung hinweisen.
 - Die Sportart in intervals.icu heisst für Laufen «Run», Kraft «WeightTraining», Velo «Ride», Wandern/Schneeschuh «Hike», Langlauf «NordicSki», Notiz/Ruhetag «Note».`;
@@ -56,8 +57,8 @@ const TOOLS = [
   { name: 'get_activity', description: 'Liest alle Angaben einer absolvierten Einheit inklusive Intervallen und Zeit in Zonen.', input_schema: S({ id: str('ID der Einheit aus get_calendar.') }, ['id']) },
   { name: 'get_fitness', description: 'Liest Fitness (CTL), Ermüdung (ATL), Form, Ruhepuls, HRV und Schlaf pro Tag aus intervals.icu.', input_schema: S({ tage: { type: 'integer', description: 'Anzahl Tage zurück, 7 bis 365.' } }, ['tage']) },
   { name: 'get_portal_data', description: 'Liest Daten aus dem Trainingsportal.', input_schema: S({ bereich: { type: 'string', enum: ['profil', 'plan', 'phasen_wochen', 'anlaesse', 'aufgaben', 'tagebuch', 'ol_laeufe'], description: 'profil = Athletenprofil; plan = Trainingsplan-Abschnitte; ol_laeufe = OL-Auswertungen mit Zeitverlust und Fehlerarten.' } }, ['bereich']) },
-  { name: 'plan_workout', description: 'Trägt eine geplante Einheit oder Notiz in intervals.icu ein.', input_schema: S({ datum: dat('Tag der Einheit.'), sport: { type: 'string', enum: SPORTS }, name: str('Kurzer Titel.'), minuten: { type: 'integer', description: 'Dauer in Minuten, 0 bei Notiz.' }, beschreibung: str('Ablauf der Einheit.') }, ['datum', 'sport', 'name']) },
-  { name: 'update_workout', description: 'Ändert eine geplante Einheit in intervals.icu. Nur angegebene Felder werden geändert.', input_schema: S({ id: str('ID der geplanten Einheit.'), datum: dat('Neuer Tag.'), name: str('Titel.'), minuten: { type: 'integer' }, beschreibung: str('Ablauf.') }, ['id']) },
+  { name: 'plan_workout', description: 'Trägt eine geplante Einheit oder Notiz in intervals.icu ein.', input_schema: S({ datum: dat('Tag der Einheit.'), sport: { type: 'string', enum: SPORTS }, name: str('Kurzer Titel.'), minuten: { type: 'integer', description: 'Dauer in Minuten, 0 bei Notiz.' }, load: { type: 'integer', description: 'Soll-Load der Einheit (100 = 1 Stunde an der Schwelle). Dient später dem Soll-Ist-Vergleich.' }, beschreibung: str('Ablauf der Einheit.') }, ['datum', 'sport', 'name']) },
+  { name: 'update_workout', description: 'Ändert eine geplante Einheit in intervals.icu. Nur angegebene Felder werden geändert.', input_schema: S({ id: str('ID der geplanten Einheit.'), datum: dat('Neuer Tag.'), name: str('Titel.'), minuten: { type: 'integer' }, load: { type: 'integer', description: 'Soll-Load.' }, beschreibung: str('Ablauf.') }, ['id']) },
   { name: 'delete_workout', description: 'Löscht eine geplante Einheit in intervals.icu. Die Person muss das im Portal bestätigen.', input_schema: S({ id: str('ID der geplanten Einheit.'), name: str('Titel zur Anzeige in der Rückfrage.') }, ['id', 'name']) },
   { name: 'add_task', description: 'Legt eine Aufgabe oder Frist im Trainingsportal an.', input_schema: S({ text: str('Aufgabe.'), faellig: dat('Fälligkeit, optional.') }, ['text']) },
   { name: 'set_week_target', description: 'Setzt das Wochenziel (Soll-Stunden) im Trainingsplan des Portals.', input_schema: S({ montag: dat('Montag der Woche.'), lauf_h: { type: 'number' }, total_h: { type: 'number' }, bemerkung: str('Bemerkung.') }, ['montag']) },
@@ -117,12 +118,12 @@ async function run(name, a) {
       }
     case 'plan_workout': {
       needIcu(); const b = { start_date_local: a.datum + 'T00:00:00', name: a.name, description: a.beschreibung || '' };
-      if (a.sport === 'Note') b.category = 'NOTE'; else { b.category = 'WORKOUT'; b.type = a.sport; if (a.minuten) b.moving_time = a.minuten * 60; }
+      if (a.sport === 'Note') b.category = 'NOTE'; else { b.category = 'WORKOUT'; b.type = a.sport; if (a.minuten) b.moving_time = a.minuten * 60; if (a.load != null) b.icu_training_load = a.load; }
       const r = await icu.req('/events', { method: 'POST', headers: J, body: JSON.stringify(b) }); icu.clear();
       return { ok: true, id: r?.id, datum: a.datum, name: a.name };
     }
     case 'update_workout': {
-      needIcu(); const b = {}; if (a.datum) b.start_date_local = a.datum + 'T00:00:00'; if (a.name) b.name = a.name; if (a.minuten != null) b.moving_time = a.minuten * 60; if (a.beschreibung != null) b.description = a.beschreibung;
+      needIcu(); const b = {}; if (a.datum) b.start_date_local = a.datum + 'T00:00:00'; if (a.name) b.name = a.name; if (a.minuten != null) b.moving_time = a.minuten * 60; if (a.load != null) b.icu_training_load = a.load; if (a.beschreibung != null) b.description = a.beschreibung;
       await icu.req('/events/' + encodeURIComponent(a.id), { method: 'PUT', headers: J, body: JSON.stringify(b) }); icu.clear(); return { ok: true };
     }
     case 'delete_workout': {
@@ -311,6 +312,8 @@ Schreibe auf Deutsch mit Schweizer Rechtschreibung (ss statt ß), Anrede Sie, sa
 - **Einheit:** was es war, im Vergleich zum Plan (Dauer, Intensität). Ohne Plan: Einordnung in die Woche.
 - **Nutzen:** welcher Trainingsreiz gesetzt wurde und was er für die Ziele bringt.
 - **Nächste Tage:** eine konkrete Folgerung (Erholung, Anpassung) oder «keine Anpassung nötig».
+
+Soll-Ist: Nenne Dauer und Load im Vergleich zum Soll, wenn ein Soll geliefert wird. Nutze Pulsdrift (Entkopplung) und Effizienzfaktor nur bei gleichmässigen Einheiten und nur, wenn sie geliefert werden. Weichen Load aus Puls und Load aus Tempo um mehr als rund 25 % ab, weise in einem Halbsatz auf mögliche unpassende Schwellen hin.
 
 Stütze dich nur auf die gelieferten Daten. Fehlen wichtige Daten (z. B. Puls), sage das in einem Halbsatz und erfinde nichts. Schätze ehrlich ein, auch wenn die Einheit ihren Zweck verfehlt hat.`;
 async function kurz(text) {

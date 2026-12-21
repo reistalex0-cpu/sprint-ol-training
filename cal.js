@@ -40,6 +40,33 @@ function pairUp(ac, ev) {
   return { byEv, byAc };
 }
 
+/* ---------- Kennzahlen und Soll-Ist ---------- */
+const steady = a => isRun(a.type) || /ride|ski|walk|hike/i.test(a.type || '');
+const dev = (ist, soll) => { if (!ist || !soll) return ''; const p = Math.round((ist / soll - 1) * 100); return (p > 0 ? '+' : '') + p + ' %'; };
+function metrics(a) {
+  const out = [], hl = a.hr_load, pl = a.pace_load, wl = a.power_load, dc = a.decoupling, ef = a.icu_efficiency_factor;
+  if ([hl, pl, wl].filter(x => x != null && x > 0).length) {
+    const parts = [hl > 0 ? 'Puls ' + Math.round(hl) : '', pl > 0 ? 'Tempo ' + Math.round(pl) : '', wl > 0 ? 'Leistung ' + Math.round(wl) : ''].filter(Boolean), two = hl > 0 && pl > 0 ? Math.abs(hl - pl) / Math.max(hl, pl) : 0;
+    out.push({ l: 'Load nach Quelle', v: parts.join(' · '), sub: parts.length < 2 ? 'Nur eine Quelle vorhanden, kein Vergleich möglich.' : two > .25 ? 'Puls und Tempo weichen um ' + Math.round(two * 100) + ' % ab. Im Gelände normal, auf flacher Strecke ein Hinweis auf unpassende Schwellen.' : 'Puls und Tempo stimmen gut überein, die Schwellen passen zur Einheit.', txt: 'Load aus ' + parts.join(', ') });
+  }
+  if (dc != null && steady(a) && (a.moving_time || 0) >= 1800) out.push({ l: 'Pulsdrift (Entkopplung)', v: Number(dc).toFixed(1) + ' %', sub: 'Anstieg des Pulses bei gleichem Tempo von der ersten zur zweiten Hälfte. Unter 5 % gilt bei gleichmässigen Einheiten als gut. Bei Intervallen, OL und im Gelände nicht aussagekräftig.', txt: 'Pulsdrift ' + Number(dc).toFixed(1) + ' %' });
+  if (ef != null && ef > 0 && steady(a)) out.push({ l: 'Effizienzfaktor', v: Number(ef).toFixed(2), sub: 'Tempo oder Leistung im Verhältnis zum Puls. Steigt der Wert über Wochen bei vergleichbaren lockeren Einheiten, verbessert sich die Grundlage.', txt: 'Effizienzfaktor ' + Number(ef).toFixed(2) });
+  return out;
+}
+function metricsCard(a) {
+  const m = metrics(a); if (!m.length) return null;
+  return h('section', { class: 'card', style: 'margin-bottom:12px' }, h('div', { class: 'spread' }, h('span', { class: 'lab' }, 'Kennzahlen')), m.map(q => h('div', { class: 'trow' }, h('div', null, q.l, h('div', { class: 'small muted' }, q.sub)), h('b', null, q.v))));
+}
+function planCard(a, pe) {
+  if (!pe) return null;
+  const line = (l, soll, ist, d) => h('tr', null, h('td', null, l), h('td', null, soll || '–'), h('td', null, ist || '–'), h('td', { style: 'font-weight:600' }, d));
+  return h('section', { class: 'card', style: 'margin-bottom:12px' }, h('div', { class: 'spread' }, h('span', { class: 'lab' }, 'Soll und Ist'), h('a', { class: 'small', href: '#plan-' + pe.id }, 'Plan: ' + (pe.name || sportName(pe.type)))),
+    h('table', { class: 'sollist' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Soll'), h('th', null, 'Ist'), h('th', null, 'Abweichung'))), h('tbody', null,
+      line('Dauer', dur(pe.moving_time), dur(a.moving_time), dev(a.moving_time, pe.moving_time)), line('Load', pe.icu_training_load || '', a.icu_training_load ?? '', dev(a.icu_training_load, pe.icu_training_load)),
+      pe.distance ? line('Distanz', km(pe.distance), km(a.distance), dev(a.distance, pe.distance)) : null)),
+    pe.icu_training_load ? null : h('p', { class: 'small muted', style: 'margin:8px 0 0' }, 'Für diese Einheit war kein Soll-Load geplant. Neue Einheiten erhalten ihn bei der Planung.'));
+}
+
 /* ---------- Kurzauswertung pro Einheit ----------
    Claude beurteilt jede neue absolvierte Einheit kurz (Fazit, Einheit, Nutzen, nächste Tage). Die Auswertung wird in den
    Daten gespeichert (auswertungen[id]) und damit zwischen den Geräten abgeglichen. Automatisch ab AUTO_AB, höchstens 2 pro Aufruf. */
@@ -61,7 +88,8 @@ function assess(a, force) {
       [['Bewegungszeit', dur(a.moving_time)], ['Distanz', km(a.distance)], ['Tempo', speedOrPace(a)], ['Aufstieg', a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' m' : ''], ['Puls Mittel', a.average_heartrate ? Math.round(a.average_heartrate) : ''], ['Puls max.', a.max_heartrate || ''], ['Load', a.icu_training_load ?? ''], ['Intensität', a.icu_intensity ? Math.round(a.icu_intensity) + ' %' : ''], ['RPE', a.icu_rpe || a.perceived_exertion || ''], ['Gefühl 1 bis 5', a.feel || '']].filter(q => q[1] !== '' && q[1] != null).map(q => q[0] + ' ' + q[1]).join(', '),
       Array.isArray(zt) && zt.some(Boolean) ? 'Zeit in Pulszonen Z1 bis Z' + zt.length + ' (min): ' + zt.map(s => Math.round((s || 0) / 60)).join(', ') : '',
       a.description ? 'Notiz zur Einheit: ' + String(a.description).slice(0, 600) : '',
-      plan ? 'GEPLANT WAR: ' + [plan.name, sportName(plan.type), dur(plan.moving_time)].filter(Boolean).join(', ') + (plan.description ? '\nBeschreibung Plan: ' + String(plan.description).slice(0, 900) : '') : 'GEPLANT WAR: keine zugeordnete geplante Einheit.',
+      metrics(a).length ? 'Kennzahlen: ' + metrics(a).map(q => q.txt).join('; ') : '',
+      plan ? 'GEPLANT WAR: ' + [plan.name, sportName(plan.type), dur(plan.moving_time) ? 'Soll-Dauer ' + dur(plan.moving_time) + ' (Ist ' + dev(a.moving_time, plan.moving_time) + ')' : '', plan.icu_training_load ? 'Soll-Load ' + plan.icu_training_load + ' (Ist ' + dev(a.icu_training_load, plan.icu_training_load) + ')' : ''].filter(Boolean).join(', ') + (plan.description ? '\nBeschreibung Plan: ' + String(plan.description).slice(0, 900) : '') : 'GEPLANT WAR: keine zugeordnete geplante Einheit.',
       'UMFELD: ' + [ph ? 'Phase ' + ph.name + (ph.schwerpunkt ? ' (' + ph.schwerpunkt + ')' : '') : '', wk ? 'Wochenziel ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total' : '', w ? 'Fitness ' + num(w.ctl) + ', Ermüdung ' + num(w.atl) + ', Form ' + num(w.ctl - w.atl) : '', race ? 'Hauptziel ' + race.name + ' in ' + Math.max(0, daysBetween(day, race.von)) + ' Tagen' : '', d.werte?.schwellePuls ? 'Schwellenpuls ' + d.werte.schwellePuls : '', d.werte?.hfMax ? 'HFmax ' + d.werte.hfMax : ''].filter(Boolean).join('; '),
       'LETZTE 7 TAGE DAVOR:\n' + (ac.filter(x => x.type && x.id !== a.id).map(line).join('\n') || 'keine Einheiten')].filter(Boolean).join('\n');
     const out = await T.chat.kurz(text);
@@ -337,7 +365,7 @@ async function importWorkouts(file) {
   let ok = 0, err = '';
   for (const w of todo) {
     const b = { start_date_local: w.datum + 'T00:00:00', name: w.name, description: w.beschreibung || '' };
-    if (w.sport === 'Note') b.category = 'NOTE'; else { b.category = 'WORKOUT'; b.type = w.sport; if (w.minuten) b.moving_time = w.minuten * 60; }
+    if (w.sport === 'Note') b.category = 'NOTE'; else { b.category = 'WORKOUT'; b.type = w.sport; if (w.minuten) b.moving_time = w.minuten * 60; if (w.load) b.icu_training_load = Math.round(w.load); }
     try { await icu.req('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); ok++; toast('Übertrage … ' + ok + ' von ' + todo.length, 4000); } catch (e) { err = e.message; break; }
   }
   icu.clear(); toast(err ? ok + ' übertragen, dann Fehler: ' + err : ok + ' Einheiten in intervals.icu eingetragen', 7000); T.render(); return ok;
@@ -366,7 +394,7 @@ async function processOrders() {
       const find = (d, n, sp) => have.filter(e => dOf(e) === d && !isRaceEv(e) && (n ? norm(e.name) === norm(n) : e.category === 'WORKOUT' && e.type === sp));
       const body = w => { const b = {}; if (okD(w.datum)) b.start_date_local = w.datum + 'T00:00:00'; if (w.name) b.name = String(w.name).slice(0, 200); if (w.beschreibung != null) b.description = String(w.beschreibung).slice(0, 6000);
         if (w.sport === 'Note') b.category = 'NOTE'; else if (w.sport) { if (!SPORT[w.sport]) throw new Error('Sportart unbekannt: ' + w.sport); b.category = 'WORKOUT'; b.type = w.sport; }
-        if (w.minuten != null && w.sport !== 'Note') b.moving_time = Math.round(Number(w.minuten) * 60) || 0; return b; };
+        if (w.minuten != null && w.sport !== 'Note') b.moving_time = Math.round(Number(w.minuten) * 60) || 0; if (w.load != null && w.sport !== 'Note') b.icu_training_load = Math.round(Number(w.load)) || 0; return b; };
       const J = { 'Content-Type': 'application/json' };
       for (const a of acts) {
         const lab = fmtDs(a.datum) + ' «' + (a.name || 'alle Einheiten ' + sportName(a.sport)) + '»';
@@ -453,7 +481,7 @@ views.kalender = el => {
           const box = h('a', { class: 'ev done', href: '#akt-' + a.id, style: `--c:${c};border-left-color:${c}` }, h('b', null, a.name || sportName(a.type)),
             [dur(a.moving_time), km(a.distance), speedOrPace(a)].filter(Boolean).join(' · '),
             h('div', { class: 'muted' }, [a.average_heartrate ? 'HF ' + Math.round(a.average_heartrate) : '', a.icu_training_load ? 'Load ' + a.icu_training_load : '', a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' Hm' : ''].filter(Boolean).join(' · ')),
-            (pe => pe ? h('div', { class: 'planned', title: 'Geplante Einheit, mit dieser Aufzeichnung erfüllt' }, '✓ Plan: ' + (pe.name || sportName(pe.type)) + (pe.moving_time ? ' (' + dur(pe.moving_time) + ')' : '')) : null)(pr.byAc.get(a.id)));
+            (pe => pe ? h('div', { class: 'planned', title: 'Geplante Einheit, mit dieser Aufzeichnung erfüllt' }, '✓ Plan: ' + (pe.name || sportName(pe.type)) + (pe.moving_time || pe.icu_training_load ? ' (' + [dur(pe.moving_time), pe.icu_training_load ? 'Load ' + pe.icu_training_load : ''].filter(Boolean).join(', ') + ')' : '')) : null)(pr.byAc.get(a.id)));
           lazyThumb(a, box); items.push(box);
         });
         ev.filter(e => dOf(e) === day && !pr.byEv.has(e.id)).forEach(e => {
@@ -512,7 +540,8 @@ views.aktivitaet = (el, id) => {
   rc(el, h('p', { class: 'muted' }, 'Lade Einheit …'));
   icu.api('/activity/' + encodeURIComponent(id)).then(a => {
     const day = dOf(a), d = T.data;
-    const mapBox = h('div', { class: 'map' }), charts = h('div'), ivBox = h('div');
+    const mapBox = h('div', { class: 'map' }), charts = h('div'), ivBox = h('div'), planBox = h('div');
+    Promise.all([icu.get('activities', day, day), icu.get('events', day, day)]).then(([ac, ev]) => { const pe = pairUp(ac.filter(x => x.type), ev).byAc.get(a.id) || pairUp([a], ev).byAc.get(a.id); const c = planCard(a, pe); if (c) rc(planBox, c); }).catch(() => {});
     const olRun = d.ollaeufe.find(r => r.icuId === a.id);
     const stub = !a.moving_time && /strava/i.test(a.source || '');
     rc(el, h('p', null, h('a', { href: '#kalender' }, '‹ Kalender')),
@@ -529,6 +558,7 @@ views.aktivitaet = (el, id) => {
         kpi(a.average_cadence ? Math.round(a.average_cadence * (isRun(a.type) && a.average_cadence < 120 ? 2 : 1)) : '', 'Kadenz'), kpi(a.icu_average_watts ? Math.round(a.icu_average_watts) + ' W' : '', 'Ø Leistung'),
         kpi(a.icu_rpe || a.perceived_exertion || '', 'RPE'), kpi(a.feel || '', 'Gefühl (1 bis 5)'), kpi(a.calories || '', 'kcal'), kpi(a.elapsed_time && a.elapsed_time - a.moving_time > 120 ? dur(a.elapsed_time) : '', 'Gesamtzeit')),
       stub ? null : assessCard(a),
+      planBox, metricsCard(a),
       a.description ? h('div', { class: 'card', style: 'margin-bottom:12px' }, T.steps(a.description)) : null,
       mapBox, charts,
       h('div', { class: 'grid', style: 'margin-top:12px' }, zoneBar(a.icu_hr_zone_times, 'Zeit in Pulszonen'), zoneBar(a.pace_zone_times, 'Zeit in Tempozonen'), zoneBar(a.icu_zone_times, 'Zeit in Leistungszonen')),

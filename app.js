@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.12.1';
+const VERSION = '2.13.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -666,13 +666,13 @@ async function planWorkout(date, ev) {
   const sports = ['Run', 'WeightTraining', 'Ride', 'Hike', 'NordicSki', 'Note'];
   const v = await form(ev ? 'Einheit ändern' : 'Einheit planen', [
     { k: 'datum', l: 'Datum', t: 'date' }, { k: 'sport', l: 'Sportart', t: 'select', o: sports },
-    { k: 'name', l: 'Titel', full: true }, { k: 'min', l: 'Dauer (min)', t: 'number', min: 0 },
+    { k: 'name', l: 'Titel', full: true }, { k: 'min', l: 'Dauer (min)', t: 'number', min: 0 }, { k: 'load', l: 'Soll-Load (100 = 1 h an der Schwelle)', t: 'number', min: 0 },
     { k: 'beschr', l: 'Beschreibung', t: 'textarea', full: true }
-  ], ev ? { datum: ev.start_date_local.slice(0, 10), sport: ev.category === 'NOTE' ? 'Note' : ev.type, name: ev.name, min: ev.moving_time ? Math.round(ev.moving_time / 60) : null, beschr: ev.description || '' } : { datum: date, sport: 'Run' },
+  ], ev ? { datum: ev.start_date_local.slice(0, 10), sport: ev.category === 'NOTE' ? 'Note' : ev.type, name: ev.name, min: ev.moving_time ? Math.round(ev.moving_time / 60) : null, load: ev.icu_training_load || null, beschr: ev.description || '' } : { datum: date, sport: 'Run' },
   ev ? null : inp => h('label', null, 'Vorlage', h('select', { onchange: e => { const tp = TEMPLATES[e.target.value]; if (!tp) return; inp.name.value = tp.n; inp.sport.value = tp.sport; inp.min.value = tp.min; inp.beschr.value = tp.d; } }, h('option', { value: '' }, 'Vorlage wählen …'), TEMPLATES.map((tp, i) => h('option', { value: i }, tp.n)))));
   if (!v) return;
   const body = { start_date_local: v.datum + 'T00:00:00', name: v.name || 'Training', description: v.beschr };
-  if (v.sport === 'Note') body.category = 'NOTE'; else { body.category = 'WORKOUT'; body.type = v.sport; if (v.min) body.moving_time = v.min * 60; }
+  if (v.sport === 'Note') body.category = 'NOTE'; else { body.category = 'WORKOUT'; body.type = v.sport; if (v.min) body.moving_time = v.min * 60; if (v.load) body.icu_training_load = Math.round(v.load); }
   try {
     if (ev) await icu.req('/events/' + ev.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     else await icu.req('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
