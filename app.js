@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.11.1';
+const VERSION = '2.12.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -138,7 +138,7 @@ function toast(msg, ms = 3000) {
 
 /* ---------- Daten ---------- */
 function emptyData() {
-  return { schema: 1, aktualisiert: new Date().toISOString(), profil: { text: '' }, werte: {}, phasen: [], wochen: [], plan: [], anlaesse: [], aufgaben: [], reise: '', lawinen: { regionen: [{ name: 'Alpstein, Alvier (Säntis)', id: '3222' }, { name: 'Appenzeller Alpen (Kronberg)', id: '3211' }] }, tagebuch: [], ollaeufe: [], auftraege: [] };
+  return { schema: 1, aktualisiert: new Date().toISOString(), profil: { text: '' }, werte: {}, phasen: [], wochen: [], plan: [], anlaesse: [], aufgaben: [], reise: '', lawinen: { regionen: [{ name: 'Alpstein, Alvier (Säntis)', id: '3222' }, { name: 'Appenzeller Alpen (Kronberg)', id: '3211' }] }, tagebuch: [], ollaeufe: [], auftraege: [], auswertungen: {} };
 }
 function normalize(d) {
   const e = emptyData();

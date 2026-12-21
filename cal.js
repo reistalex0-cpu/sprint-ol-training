@@ -40,6 +40,59 @@ function pairUp(ac, ev) {
   return { byEv, byAc };
 }
 
+/* ---------- Kurzauswertung pro Einheit ----------
+   Claude beurteilt jede neue absolvierte Einheit kurz (Urteil, Einheit, Nutzen, nächste Tage). Die Auswertung wird in den
+   Daten gespeichert (auswertungen[id]) und damit zwischen den Geräten abgeglichen. Automatisch ab AUTO_AB, höchstens 2 pro Aufruf. */
+const AUTO_AB = '2026-12-21', assessing = new Map();
+const assessOf = id => (T.data.auswertungen || {})[id] || null;
+const verdict = txt => ((txt || '').split('\n').find(l => /Urteil/i.test(l)) || (txt || '').split('\n')[0] || '').replace(/\*\*/g, '').replace(/^\s*Urteil:\s*/i, '').trim();
+function assess(a, force) {
+  if (!force && assessOf(a.id)) return Promise.resolve(assessOf(a.id));
+  if (assessing.has(a.id)) return assessing.get(a.id);
+  const p = (async () => {
+    if (!T.chat) await new Promise(r => addEventListener('ta-chat-ready', r, { once: true }));
+    if (!T.chat.hasKey()) throw new Error('Für die Kurzauswertung braucht es den Claude API-Schlüssel (Einstellungen).');
+    const day = dOf(a), d = T.data;
+    const [ac, ev, wl] = await Promise.all([icu.get('activities', addDays(day, -7), day), icu.get('events', day, day), icu.get('wellness', addDays(day, -1), day).catch(() => [])]);
+    const plan = pairUp(ac.filter(x => x.type), ev).byAc.get(a.id), w = [...wl].reverse().find(x => x.ctl != null);
+    const race = T.nextRaces(1, ['A'])[0], ph = T.curPhase(day), wk = d.wochen.find(x => x.ab === monday(day)), zt = a.icu_hr_zone_times;
+    const line = x => [fmtDs(dOf(x)), sportName(x.type), x.name || '', dur(x.moving_time), km(x.distance), x.average_heartrate ? 'Puls ' + Math.round(x.average_heartrate) : '', x.icu_training_load ? 'Load ' + x.icu_training_load : ''].filter(Boolean).join(', ');
+    const text = ['EINHEIT: ' + [fmtD(day), sportName(a.type), a.name || ''].filter(Boolean).join(', '),
+      [['Bewegungszeit', dur(a.moving_time)], ['Distanz', km(a.distance)], ['Tempo', speedOrPace(a)], ['Aufstieg', a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' m' : ''], ['Puls Mittel', a.average_heartrate ? Math.round(a.average_heartrate) : ''], ['Puls max.', a.max_heartrate || ''], ['Load', a.icu_training_load ?? ''], ['Intensität', a.icu_intensity ? Math.round(a.icu_intensity) + ' %' : ''], ['RPE', a.icu_rpe || a.perceived_exertion || ''], ['Gefühl 1 bis 5', a.feel || '']].filter(q => q[1] !== '' && q[1] != null).map(q => q[0] + ' ' + q[1]).join(', '),
+      Array.isArray(zt) && zt.some(Boolean) ? 'Zeit in Pulszonen Z1 bis Z' + zt.length + ' (min): ' + zt.map(s => Math.round((s || 0) / 60)).join(', ') : '',
+      a.description ? 'Notiz zur Einheit: ' + String(a.description).slice(0, 600) : '',
+      plan ? 'GEPLANT WAR: ' + [plan.name, sportName(plan.type), dur(plan.moving_time)].filter(Boolean).join(', ') + (plan.description ? '\nBeschreibung Plan: ' + String(plan.description).slice(0, 900) : '') : 'GEPLANT WAR: keine zugeordnete geplante Einheit.',
+      'UMFELD: ' + [ph ? 'Phase ' + ph.name + (ph.schwerpunkt ? ' (' + ph.schwerpunkt + ')' : '') : '', wk ? 'Wochenziel ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total' : '', w ? 'Fitness ' + num(w.ctl) + ', Ermüdung ' + num(w.atl) + ', Form ' + num(w.ctl - w.atl) : '', race ? 'Hauptziel ' + race.name + ' in ' + Math.max(0, daysBetween(day, race.von)) + ' Tagen' : '', d.werte?.schwellePuls ? 'Schwellenpuls ' + d.werte.schwellePuls : '', d.werte?.hfMax ? 'HFmax ' + d.werte.hfMax : ''].filter(Boolean).join('; '),
+      'LETZTE 7 TAGE DAVOR:\n' + (ac.filter(x => x.type && x.id !== a.id).map(line).join('\n') || 'keine Einheiten')].filter(Boolean).join('\n');
+    const out = await T.chat.kurz(text);
+    (d.auswertungen || (d.auswertungen = {}))[a.id] = { text: out, am: new Date().toISOString(), datum: day };
+    const ids = Object.keys(d.auswertungen); if (ids.length > 400) ids.sort((p, q) => d.auswertungen[p].am < d.auswertungen[q].am ? -1 : 1).slice(0, ids.length - 400).forEach(i => delete d.auswertungen[i]);
+    T.changed(); return d.auswertungen[a.id];
+  })().finally(() => assessing.delete(a.id));
+  assessing.set(a.id, p); return p;
+}
+/* Neue Einheiten der letzten 3 Tage selbständig beurteilen */
+let autoBusy = false;
+async function autoAssess(list) {
+  if (autoBusy || !LS.get('autoAssess', true) || !T.chat || !T.chat.hasKey()) return 0;
+  const t = today(), todo = list.filter(a => a.type && a.moving_time && dOf(a) >= AUTO_AB && dOf(a) >= addDays(t, -3) && !assessOf(a.id)).slice(-2);
+  if (!todo.length) return 0; autoBusy = true; let n = 0;
+  for (const a of todo) { try { await assess(a); n++; } catch (e) { console.warn('Kurzauswertung', e); break; } }
+  autoBusy = false; return n;
+}
+function assessCard(a) {
+  const box = h('section', { class: 'card', style: 'margin-bottom:12px' });
+  const draw = (state, err) => { const q = assessOf(a.id);
+    rc(box, h('div', { class: 'spread' }, h('span', { class: 'lab' }, 'Kurzauswertung'), q && !state ? h('span', { class: 'small muted' }, 'Claude, ' + fmtDs(q.am.slice(0, 10))) : null),
+      state === 'run' ? h('p', { class: 'muted small', style: 'margin:8px 0 0' }, 'Claude beurteilt die Einheit …') : null,
+      err ? h('p', { class: 'small', style: 'margin:8px 0;color:var(--bad)' }, err) : null,
+      q && state !== 'run' ? h('div', { class: 'assess' }, md(q.text)) : null,
+      state === 'run' ? null : h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'ghost mini', onclick: () => go(true) }, q ? 'Neu beurteilen' : 'Einheit beurteilen'), h('span', { class: 'small muted' }, 'Beurteilt Einheit und Nutzen anhand von Plan, Phase und Belastung.'))); };
+  const go = force => { draw('run'); assess(a, force).then(() => draw()).catch(e => draw(null, e.message)); };
+  if (assessOf(a.id) || !a.moving_time || !LS.get('autoAssess', true) || dOf(a) < AUTO_AB) draw(); else go(false);
+  return box;
+}
+
 /* ---------- Routen-Vorschau ---------- */
 const thumbs = LS.get('thumbs', {});
 function thumbSvg(pts, color) {
@@ -250,6 +303,10 @@ views.heute = el => {
       body(lastBox, h('a', { href: '#akt-' + last.id, class: 'routelink', 'aria-label': 'Einheit öffnen: ' + (last.name || sportName(last.type)) }, th), h('div', { style: 'font-weight:600;margin-top:8px' }, last.name || sportName(last.type)),
         h('div', { class: 'small muted' }, [sportName(last.type), km(last.distance), dur(last.moving_time), speedOrPace(last), last.average_heartrate ? Math.round(last.average_heartrate) + ' Puls' : '', last.total_elevation_gain ? '+' + Math.round(last.total_elevation_gain) + ' m' : '', last.icu_training_load ? 'Load ' + last.icu_training_load : ''].filter(Boolean).join(' · ')));
       lazyThumb(last, th);
+      const vd = h('p', { class: 'small verdict', style: 'margin:8px 0 0' }); lastBox.append(vd);
+      const showV = () => { const q = assessOf(last.id); if (q) rc(vd, h('b', null, 'Urteil: '), verdict(q.text), ' ', h('a', { href: '#akt-' + last.id }, 'Auswertung')); };
+      showV(); const runAuto = () => autoAssess(all).then(n => { if (n && vd.isConnected) showV(); });
+      if (T.chat) runAuto(); else addEventListener('ta-chat-ready', runAuto, { once: true });
     }
     const pr0 = pairUp(all, ev);
     const list = ev.filter(e => !pr0.byEv.has(e.id)).sort((a, b) => a.start_date_local < b.start_date_local ? -1 : 1).slice(0, 7);
@@ -349,6 +406,7 @@ T.processOrders = processOrders;
     el.append(h('section', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Aufträge von Claude'),
       h('p', { class: 'muted small' }, 'Claude legt Planänderungen als Auftrag in den Unterordner «auftraege» des Speicherordners. Das Portal überträgt sie nach intervals.icu, sobald es geöffnet und verbunden ist. Betroffen sind nur geplante Einheiten und Notizen ab heute, nie absolvierte Einheiten.'),
       h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px' }, on, 'Aufträge automatisch ausführen'),
+      (() => { const c2 = h('input', { type: 'checkbox', style: 'width:auto;min-height:0' }); c2.checked = LS.get('autoAssess', true); c2.addEventListener('change', () => { LS.set('autoAssess', c2.checked); toast(c2.checked ? 'Neue Einheiten werden automatisch beurteilt' : 'Keine automatische Kurzauswertung mehr'); }); return h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin-top:6px' }, c2, 'Neue Einheiten automatisch von Claude beurteilen (Kurzauswertung, nutzt Ihren Claude API-Schlüssel)'); })(),
       list.length ? h('ul', { class: 'list', style: 'margin-top:8px' }, list.map(q => h('li', null, h('div', { style: 'flex:1' }, h('b', null, q.titel || q.id), h('div', { class: 'small muted' }, new Date(q.am).toLocaleString('de-CH', { dateStyle: 'short', timeStyle: 'short' })), h('ul', { class: 'small', style: 'margin:4px 0 0;padding-left:18px' }, q.ergebnis.map(x => h('li', { style: 'display:list-item;border:0;padding:0' }, x))))))) : h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Noch kein Auftrag ausgeführt.')));
   }; }
 
@@ -470,6 +528,7 @@ views.aktivitaet = (el, id) => {
         kpi(a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' m' : '', 'Aufstieg'), kpi(a.icu_training_load ?? '', 'Load'), kpi(a.icu_intensity ? Math.round(a.icu_intensity) + ' %' : '', 'Intensität'),
         kpi(a.average_cadence ? Math.round(a.average_cadence * (isRun(a.type) && a.average_cadence < 120 ? 2 : 1)) : '', 'Kadenz'), kpi(a.icu_average_watts ? Math.round(a.icu_average_watts) + ' W' : '', 'Ø Leistung'),
         kpi(a.icu_rpe || a.perceived_exertion || '', 'RPE'), kpi(a.feel || '', 'Gefühl (1 bis 5)'), kpi(a.calories || '', 'kcal'), kpi(a.elapsed_time && a.elapsed_time - a.moving_time > 120 ? dur(a.elapsed_time) : '', 'Gesamtzeit')),
+      stub ? null : assessCard(a),
       a.description ? h('div', { class: 'card', style: 'margin-bottom:12px' }, T.steps(a.description)) : null,
       mapBox, charts,
       h('div', { class: 'grid', style: 'margin-top:12px' }, zoneBar(a.icu_hr_zone_times, 'Zeit in Pulszonen'), zoneBar(a.pace_zone_times, 'Zeit in Tempozonen'), zoneBar(a.icu_zone_times, 'Zeit in Leistungszonen')),

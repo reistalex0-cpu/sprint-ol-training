@@ -303,5 +303,24 @@ async function analyse({ image, text, onText }) {
   return out;
 }
 
-T.chat = { mount, analyse, hasKey };
+/* ---------- Kurzauswertung einer absolvierten Einheit (einzelne Anfrage, ohne Werkzeuge) ---------- */
+const KURZ = `Du beurteilst eine einzelne absolvierte Trainingseinheit einer erfahrenen Person im Sprint-Orientierungslauf. Beschränke dich auf das Wesentliche.
+
+Schreibe auf Deutsch mit Schweizer Rechtschreibung (ss statt ß), Anrede Sie, sachlich, ohne Gedankenstriche. Höchstens 90 Wörter. Genau dieses Format, nichts davor und nichts danach:
+**Urteil:** ein Satz: Zweck erfüllt, teilweise erfüllt oder verfehlt, mit dem wichtigsten Grund.
+- **Einheit:** was es war, im Vergleich zum Plan (Dauer, Intensität). Ohne Plan: Einordnung in die Woche.
+- **Nutzen:** welcher Trainingsreiz gesetzt wurde und was er für die Ziele bringt.
+- **Nächste Tage:** eine konkrete Folgerung (Erholung, Anpassung) oder «keine Anpassung nötig».
+
+Stütze dich nur auf die gelieferten Daten. Fehlen wichtige Daten (z. B. Puls), sage das in einem Halbsatz und erfinde nichts. Beurteile ehrlich, auch wenn die Einheit ihren Zweck verfehlt hat.`;
+async function kurz(text) {
+  const stream = client().beta.messages.stream({ model: MODEL, max_tokens: 4000, betas: BETAS, fallbacks: 'default', output_config: { effort: 'medium' }, system: KURZ, messages: [{ role: 'user', content: text }] });
+  let m; try { m = await stream.finalMessage(); } catch (e) { throw new Error(errText(e)); }
+  if (m.stop_reason === 'refusal') throw new Error('Claude hat die Auswertung abgelehnt.');
+  const out = m.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+  if (!out) throw new Error('Keine Antwort erhalten.');
+  return out;
+}
+
+T.chat = { mount, analyse, kurz, hasKey };
 dispatchEvent(new Event('ta-chat-ready'));

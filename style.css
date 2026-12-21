@@ -252,3 +252,6 @@ dialog,.lockscreen>*{border:1px solid var(--line)}
 }
 
 .ev .planned{margin-top:3px;font-size:11.5px;color:var(--ok);font-weight:600}
+
+.assess{margin-top:8px}.assess p{margin:0 0 6px}.assess ul{margin:0;padding-left:18px}.assess li{margin:3px 0}
+.card>.spread>.lab{font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
