@@ -23,6 +23,23 @@ const kpi = (v, l, col) => v === '' || v == null ? null : h('div', { class: 'kpi
 const dOf = x => (x.start_date_local || '').slice(0, 10);
 const isRaceEv = e => /^RACE/.test(e.category || '');
 
+/* ---------- Geplant und absolviert zusammenführen ----------
+   intervals.icu verknüpft eine geplante mit der absolvierten Einheit nur bei gleicher Sportart (paired_activity_id).
+   Weicht die Aufzeichnung ab (z. B. Wandern geplant, Schneeschuh oder Gehen aufgezeichnet), bleibt beides stehen.
+   Das Portal ordnet deshalb zusätzlich selbst zu: gleicher Tag, gleiche Sportfamilie, jede Aufzeichnung höchstens einmal. */
+const sportFam = t => isRun(t) ? 'run' : /ride|bike|cycl/i.test(t || '') ? 'ride' : /weight|workout|yoga|strength/i.test(t || '') ? 'str' : /hike|walk|ski|snow/i.test(t || '') ? 'out' : /swim/i.test(t || '') ? 'swim' : String(t || '');
+function pairUp(ac, ev) {
+  const byEv = new Map(), byAc = new Map(), t = today();
+  ev.forEach(e => { if (e.paired_activity_id == null) return; const a = ac.find(x => String(x.id) === String(e.paired_activity_id)); byEv.set(e.id, a || true); if (a) byAc.set(a.id, e); });
+  ev.filter(e => !byEv.has(e.id) && e.category === 'WORKOUT' && dOf(e) <= t).forEach(e => {
+    const cand = ac.filter(a => dOf(a) === dOf(e) && !byAc.has(a.id) && sportFam(a.type) === sportFam(e.type));
+    if (!cand.length) return;
+    const a = cand.sort((p, q) => Math.abs((p.moving_time || 0) - (e.moving_time || 0)) - Math.abs((q.moving_time || 0) - (e.moving_time || 0)))[0];
+    byEv.set(e.id, a); byAc.set(a.id, e);
+  });
+  return { byEv, byAc };
+}
+
 /* ---------- Routen-Vorschau ---------- */
 const thumbs = LS.get('thumbs', {});
 function thumbSvg(pts, color) {
@@ -234,7 +251,8 @@ views.heute = el => {
         h('div', { class: 'small muted' }, [sportName(last.type), km(last.distance), dur(last.moving_time), speedOrPace(last), last.average_heartrate ? Math.round(last.average_heartrate) + ' Puls' : '', last.total_elevation_gain ? '+' + Math.round(last.total_elevation_gain) + ' m' : '', last.icu_training_load ? 'Load ' + last.icu_training_load : ''].filter(Boolean).join(' · ')));
       lazyThumb(last, th);
     }
-    const list = ev.filter(e => !e.paired_activity_id).sort((a, b) => a.start_date_local < b.start_date_local ? -1 : 1).slice(0, 7);
+    const pr0 = pairUp(all, ev);
+    const list = ev.filter(e => !pr0.byEv.has(e.id)).sort((a, b) => a.start_date_local < b.start_date_local ? -1 : 1).slice(0, 7);
     dayBox.append(list.length ? h('ul', { class: 'list' }, list.map(e => h('li', null, h('span', { class: 'date' }, dOf(e) === t ? 'Heute' : fmtDs(dOf(e))),
       h('div', { style: 'flex:1' }, h('a', { href: '#plan-' + e.id }, h('b', null, e.name || sportName(e.type))), h('div', { class: 'small muted' }, [e.category === 'NOTE' ? 'Notiz' : sportName(e.type), dur(e.moving_time), e.icu_training_load ? 'Load ' + e.icu_training_load : ''].filter(Boolean).join(' · ')))))) : h('p', { class: 'muted small' }, 'In den nächsten 7 Tagen ist nichts geplant. Fragen Sie Claude im Chat nach einem Wochenvorschlag.'));
   }).catch(e => dayBox.append(h('p', { class: 'muted small' }, 'intervals.icu: ' + e.message)));
@@ -351,10 +369,11 @@ views.kalender = el => {
         return h('button', { class: 'ghost mini', title: 'Vorbereitete Einheiten (Datei import/einheiten.json im Speicherordner oder eigene Datei) nach intervals.icu übertragen', onclick: async () => { const r = await importWorkouts(); if (r === null) f.click(); } }, 'Importieren', h('span', { style: 'position:absolute;left:-9999px' }, f)); })(),
       h('button', { class: 'mini', onclick: () => T.planWorkout(t) }, 'Einheit planen')));
   const draw = (ac = [], ev = [], wl = [], final = !icu.ok()) => {
+    const pr = pairUp(ac, ev);
     const cells = [h('div', { class: 'hd' }, 'Woche'), ...['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => h('div', { class: 'hd' }, x))];
     for (let w = 0; w < WEEKS; w++) {
       const ws = addDays(calStart, w * 7), we = addDays(ws, 6);
-      const wa = ac.filter(a => dOf(a) >= ws && dOf(a) <= we), wp = ev.filter(e => dOf(e) >= ws && dOf(e) <= we && !e.paired_activity_id && e.category === 'WORKOUT');
+      const wa = ac.filter(a => dOf(a) >= ws && dOf(a) <= we), wp = ev.filter(e => dOf(e) >= ws && dOf(e) <= we && !pr.byEv.has(e.id) && e.category === 'WORKOUT');
       const tot = wa.reduce((x, a) => x + (a.moving_time || 0), 0), run = wa.filter(a => isRun(a.type)), runKm = run.reduce((x, a) => x + (a.distance || 0), 0), load = wa.reduce((x, a) => x + (a.icu_training_load || 0), 0);
       const planT = wp.filter(e => dOf(e) >= t).reduce((x, e) => x + (e.moving_time || 0), 0);
       const soll = d.wochen.find(x => x.ab === ws), wlE = [...wl].reverse().find(x => x.id <= we && x.id >= ws && x.ctl != null);
@@ -375,10 +394,11 @@ views.kalender = el => {
           const c = sportColor(a.type);
           const box = h('a', { class: 'ev done', href: '#akt-' + a.id, style: `--c:${c};border-left-color:${c}` }, h('b', null, a.name || sportName(a.type)),
             [dur(a.moving_time), km(a.distance), speedOrPace(a)].filter(Boolean).join(' · '),
-            h('div', { class: 'muted' }, [a.average_heartrate ? 'HF ' + Math.round(a.average_heartrate) : '', a.icu_training_load ? 'Load ' + a.icu_training_load : '', a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' Hm' : ''].filter(Boolean).join(' · ')));
+            h('div', { class: 'muted' }, [a.average_heartrate ? 'HF ' + Math.round(a.average_heartrate) : '', a.icu_training_load ? 'Load ' + a.icu_training_load : '', a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' Hm' : ''].filter(Boolean).join(' · ')),
+            (pe => pe ? h('div', { class: 'planned', title: 'Geplante Einheit, mit dieser Aufzeichnung erfüllt' }, '✓ Plan: ' + (pe.name || sportName(pe.type)) + (pe.moving_time ? ' (' + dur(pe.moving_time) + ')' : '')) : null)(pr.byAc.get(a.id)));
           lazyThumb(a, box); items.push(box);
         });
-        ev.filter(e => dOf(e) === day && !e.paired_activity_id).forEach(e => {
+        ev.filter(e => dOf(e) === day && !pr.byEv.has(e.id)).forEach(e => {
           const c = isRaceEv(e) ? 'var(--race)' : e.category === 'NOTE' ? 'var(--note)' : sportColor(e.type);
           const its = T.stepItems(e.description).filter(x => x.t !== 'h');
           items.push(h('a', { class: 'ev plan' + (isRaceEv(e) ? ' race' : ''), href: '#plan-' + e.id, style: 'border-left-color:' + c }, h('b', null, e.name || sportName(e.type)),
@@ -394,7 +414,7 @@ views.kalender = el => {
     if (final) toToday = false;
   };
   draw();
-  rc(el, head, grid, icu.ok() ? h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Ausgefüllt = absolviert, gestrichelt = geplant. Ein Klick öffnet die Einheit mit allen Angaben und Karte. Planung: 4 Wochen voraus grob, bis 2 Wochen voraus spezifisch, die nächsten 7 Tage fixiert.') : T.noIcu());
+  rc(el, head, grid, icu.ok() ? h('p', { class: 'muted small', style: 'margin-top:8px' }, 'Ausgefüllt = absolviert, gestrichelt = geplant. Eine geplante Einheit verschwindet, sobald am selben Tag eine passende Aufzeichnung vorliegt, und erscheint dort als «✓ Plan». Ein Klick öffnet die Einheit mit allen Angaben und Karte. Planung: 4 Wochen voraus grob, bis 2 Wochen voraus spezifisch, die nächsten 7 Tage fixiert.') : T.noIcu());
   if (icu.ok()) Promise.all([icu.get('activities', calStart, end), icu.get('events', calStart, end), icu.get('wellness', calStart, end < t ? end : t).catch(() => [])])
     .then(([a, e, w]) => { if (grid.isConnected) draw(a.filter(x => x.type), e, w, true); }).catch(e => toast(e.message, 5000));
 };
