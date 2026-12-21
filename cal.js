@@ -184,46 +184,72 @@ function trackMap(box, pts) {
 
 /* ---------- Diagramme ---------- */
 /* x: Werte der x-Achse, series: [{y, color, label, fmt}], onHover(index) */
+/* Gemeinsamer Ausschnitt mehrerer Diagramme: range = [von, bis] in x-Einheiten oder null für alles */
+function chartSync(onChange) {
+  return { range: null, subs: new Set(), set(r) { this.range = r && r[1] > r[0] ? r : null; this.subs.forEach(f => f()); if (onChange) onChange(this.range); } };
+}
 function lineChart(x, ser, opt = {}) {
-  const H = opt.h || 150, padL = 44, padB = 18, padT = 8;
-  const svg = s('svg', { class: 'chart', role: 'img', 'aria-label': opt.label || 'Diagramm', style: 'height:' + H + 'px' });
+  const H = opt.h || 150, padL = 44, padB = 18, padT = 8, sync = opt.sync || null, multi = !!opt.multi;
+  const svg = s('svg', { class: 'chart' + (sync ? ' zoomable' : ''), role: 'img', 'aria-label': opt.label || 'Diagramm', style: 'height:' + H + 'px' });
   const tip = h('div', { class: 'small muted', style: 'min-height:1.5em' }, opt.hint || '');
+  const near = xv => { let lo = 0, hi = x.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (x[m] < xv) lo = m; else hi = m; } return Math.abs(x[lo] - xv) < Math.abs(x[hi] - xv) ? lo : hi; };
   const draw = () => {
     const W = svg.clientWidth || 600; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.replaceChildren();
-    const all = ser.flatMap(q => q.y).filter(v => v != null && isFinite(v)); if (!all.length || x.length < 2) return;
-    let mn = opt.min ?? Math.min(...all), mx = opt.max ?? Math.max(...all); if (mx === mn) { mx += 1; mn -= 1; }
-    const x0 = x[0], x1 = x[x.length - 1] || 1;
-    const X = v => padL + (v - x0) / (x1 - x0 || 1) * (W - padL - 6), Y = v => padT + (1 - (v - mn) / (mx - mn)) * (H - padT - padB);
-    for (let i = 0; i <= 3; i++) { const v = mn + (mx - mn) * i / 3, y = Y(v); svg.append(s('line', { x1: padL, x2: W - 6, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 1 }), s('text', { x: padL - 5, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)' }, (ser[0].fmt || (q => Math.round(q)))(v))); }
-    if (opt.zero != null && mn < opt.zero && mx > opt.zero) svg.append(s('line', { x1: padL, x2: W - 6, y1: Y(opt.zero), y2: Y(opt.zero), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
-    (opt.xticks || []).forEach(([v, l]) => svg.append(s('text', { x: X(v), y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, l)));
+    if (x.length < 2) return;
+    const rg = sync && sync.range ? sync.range : null, f0 = x[0], f1 = x[x.length - 1] || 1;
+    const x0 = rg ? Math.max(f0, rg[0]) : f0, x1 = rg ? Math.min(f1, rg[1]) : f1, i0 = rg ? near(x0) : 0, i1 = rg ? near(x1) : x.length - 1;
+    /* Wertebereich: im Ausschnitt aus den sichtbaren Werten (innerhalb allfälliger Grenzen), sonst aus allen */
+    const span = (list, lo, hi) => {
+      let mn = Infinity, mx = -Infinity; list.forEach(q => { for (let i = i0; i <= i1; i++) { const v = q.y[i]; if (v != null && isFinite(v)) { if (v < mn) mn = v; if (v > mx) mx = v; } } });
+      if (mn === Infinity) return null;
+      if (rg) { const p = (mx - mn) * .06 || 1; mn -= p; mx += p; if (lo != null) mn = Math.max(lo, mn); if (hi != null) mx = Math.min(hi, mx); } else { if (lo != null) mn = lo; if (hi != null) mx = hi; }
+      if (mx <= mn) { mx = mn + 1; mn -= 1; } return [mn, mx];
+    };
+    const sc = multi ? ser.map(q => span([q], q.min, q.max)) : (r => ser.map(() => r))(span(ser, opt.min, opt.max));
+    if (!sc.some(Boolean)) return;
+    const X = v => padL + (v - x0) / (x1 - x0 || 1) * (W - padL - 6), yT = padT, yB = H - padB;
+    const Yk = k => v => Math.min(yB, Math.max(yT, yT + (1 - (v - sc[k][0]) / (sc[k][1] - sc[k][0])) * (yB - yT)));
+    const k0 = sc.findIndex(Boolean), Y0 = Yk(k0);
+    for (let i = 0; i <= 3; i++) { const v = sc[k0][0] + (sc[k0][1] - sc[k0][0]) * i / 3, y = Y0(v); svg.append(s('line', { x1: padL, x2: W - 6, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 1 }), s('text', { x: padL - 5, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: multi ? ser[k0].color : 'var(--muted)' }, (ser[k0].fmt || (q => Math.round(q)))(v))); }
+    if (!multi && opt.zero != null && sc[0][0] < opt.zero && sc[0][1] > opt.zero) svg.append(s('line', { x1: padL, x2: W - 6, y1: Y0(opt.zero), y2: Y0(opt.zero), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
+    const ticks = rg && opt.tick ? [1, 2, 3, 4].map(i => { const v = x0 + (x1 - x0) * i / 5; return [v, opt.tick(v)]; }) : (opt.xticks || []).filter(([v]) => v >= x0 && v <= x1);
+    ticks.forEach(([v, l]) => svg.append(s('text', { x: X(v), y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, l)));
     const bands = opt.bands || [];
     bands.forEach((q, k) => {
+      if (q.b <= x0 || q.a >= x1) return;
       const xa = X(Math.max(x0, q.a)), xb = X(Math.min(x1, q.b)), w = Math.max(1, xb - xa);
       svg.append(s('rect', { x: xa, y: padT, width: w, height: H - padT - padB, fill: q.work ? (q.color || 'var(--pri)') : 'var(--muted)', opacity: q.work ? .13 : (k % 2 ? .05 : 0) }));
-      svg.append(s('line', { x1: xa, x2: xa, y1: padT, y2: H - padB, stroke: 'var(--muted)', 'stroke-width': .6, opacity: .55 }));
+      if (q.a >= x0) svg.append(s('line', { x1: xa, x2: xa, y1: padT, y2: H - padB, stroke: 'var(--muted)', 'stroke-width': .6, opacity: .55 }));
       if (q.short && w >= 13) svg.append(s('text', { x: xa + w / 2, y: padT + 11, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 600, fill: q.work ? 'var(--ink)' : 'var(--muted)' }, q.short));
     });
-    (opt.marks || []).forEach(([v, l, c]) => { svg.append(s('line', { x1: X(v), x2: X(v), y1: padT, y2: H - padB, stroke: c || 'var(--race)', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' })); if (l) svg.append(s('text', { x: X(v) + 3, y: padT + 10, 'font-size': 10.5, fill: c || 'var(--race)' }, l)); });
-    const step = Math.max(1, Math.floor(x.length / (W * 1.5)));
-    ser.forEach(q => {
-      let d = '', pen = false;
-      for (let i = 0; i < x.length; i += step) { const v = q.y[i]; if (v == null || !isFinite(v)) { pen = false; continue; } d += (pen ? 'L' : 'M') + X(x[i]).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; }
-      if (q.fill) svg.append(s('path', { d: d + `L${X(x1)} ${Y(Math.max(mn, opt.zero ?? mn))}L${X(x0)} ${Y(Math.max(mn, opt.zero ?? mn))}Z`, fill: q.color, opacity: .15, stroke: 'none' }));
+    (opt.marks || []).forEach(([v, l, c]) => { if (v < x0 || v > x1) return; svg.append(s('line', { x1: X(v), x2: X(v), y1: padT, y2: H - padB, stroke: c || 'var(--race)', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' })); if (l) svg.append(s('text', { x: X(v) + 3, y: padT + 10, 'font-size': 10.5, fill: c || 'var(--race)' }, l)); });
+    const step = Math.max(1, Math.floor((i1 - i0 + 1) / (W * 1.5)));
+    ser.forEach((q, k) => {
+      if (!sc[k]) return; const Y = Yk(k);
+      let d = '', pen = false, xa = null, xb = null;
+      for (let i = i0; i <= i1; i += step) { const v = q.y[i]; if (v == null || !isFinite(v)) { pen = false; continue; } const px = X(x[i]); if (xa == null) xa = px; xb = px; d += (pen ? 'L' : 'M') + px.toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; }
+      if (!d) return;
+      if (q.fill) { const yb = multi ? yB : Y(Math.max(sc[k][0], opt.zero ?? sc[k][0])); svg.append(s('path', { d: d + `L${xb} ${yb}L${xa} ${yb}Z`, fill: q.color, opacity: multi ? .10 : .15, stroke: 'none' })); }
       svg.append(s('path', { d, fill: 'none', stroke: q.color, 'stroke-width': q.w || 1.8, 'stroke-linejoin': 'round' }));
     });
-    const cur = s('line', { y1: padT, y2: H - padB, stroke: 'var(--ink)', 'stroke-width': 1, visibility: 'hidden' }); svg.append(cur);
+    const cur = s('line', { y1: padT, y2: H - padB, stroke: 'var(--ink)', 'stroke-width': 1, visibility: 'hidden' }), sel = s('rect', { y: padT, height: H - padT - padB, fill: 'var(--pri)', opacity: .2, visibility: 'hidden' }); svg.append(sel, cur);
+    const xAt = cx => { const r = svg.getBoundingClientRect(); return x0 + Math.min(1, Math.max(0, (cx - r.left - padL) / (r.width - padL - 6))) * (x1 - x0); };
     const move = ev => {
-      const r = svg.getBoundingClientRect(), xv = x0 + (ev.clientX - r.left - padL) / (r.width - padL - 6) * (x1 - x0);
-      let lo = 0, hi = x.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (x[m] < xv) lo = m; else hi = m; }
-      const i = Math.abs(x[lo] - xv) < Math.abs(x[hi] - xv) ? lo : hi;
+      const i = Math.min(i1, Math.max(i0, near(xAt(ev.clientX))));
       cur.setAttribute('x1', X(x[i])); cur.setAttribute('x2', X(x[i])); cur.setAttribute('visibility', 'visible');
       tip.textContent = (opt.xfmt ? opt.xfmt(x[i], i) + ': ' : '') + ser.map(q => q.label + ' ' + (q.y[i] == null ? '-' : (q.fmt || (v => Math.round(v)))(q.y[i]))).join(' · ');
       const bd = bands.find(q => x[i] >= q.a && x[i] <= q.b); if (bd && bd.tip) tip.textContent += ' · ' + bd.tip;
       if (opt.onHover) opt.onHover(i);
     };
-    svg.onpointermove = move; svg.onpointerdown = move;
+    /* Teilbereich markieren: ziehen mit Maus oder Finger, Doppelklick zeigt wieder alles */
+    let a = null;
+    svg.onpointermove = ev => { move(ev); if (a == null) return; const xa = X(xAt(a)), xb = X(xAt(ev.clientX)); sel.setAttribute('x', Math.min(xa, xb)); sel.setAttribute('width', Math.abs(xb - xa)); sel.setAttribute('visibility', Math.abs(ev.clientX - a) > 4 ? 'visible' : 'hidden'); };
+    svg.onpointerdown = ev => { move(ev); if (!sync || (ev.pointerType === 'mouse' && ev.button !== 0)) return; a = ev.clientX; try { svg.setPointerCapture(ev.pointerId); } catch { /* ohne Bindung weiter */ } };
+    svg.onpointerup = ev => { if (a == null) return; const va = xAt(a), vb = xAt(ev.clientX), far = Math.abs(ev.clientX - a) > 8; a = null; sel.setAttribute('visibility', 'hidden'); if (far) sync.set([Math.min(va, vb), Math.max(va, vb)]); };
+    svg.onpointercancel = () => { a = null; sel.setAttribute('visibility', 'hidden'); };
+    svg.ondblclick = () => { if (sync && sync.range) sync.set(null); };
   };
+  if (sync) sync.subs.add(draw);
   new ResizeObserver(draw).observe(svg);
   return h('div', null, svg, tip);
 }
@@ -586,12 +612,40 @@ views.aktivitaet = (el, id) => {
       if (bands.length && !bands.some(q => q.work)) bands.forEach((q, k) => { q.short = String(k + 1); });
       const bandNote = bands.length ? (bands.some(q => q.work) ? 'Farbige Bereiche sind Belastungsintervalle (Nummer wie in der Tabelle unten), dazwischen Pausen. ' : 'Die Bereiche sind die Abschnitte der Einheit (Nummer wie in der Tabelle unten). ') : '';
       const card = (title, node) => h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, title), node);
-      if (hr) charts.append(card('Puls', lineChart(x, [{ y: hr, color: '#e53935', label: 'Puls' }], { xticks: xt, xfmt, onHover, bands, label: 'Pulsverlauf', hint: bandNote + 'Mit der Maus oder dem Finger über das Diagramm fahren: Der Punkt auf der Karte folgt.' })));
-      if (vel && (isRun(a.type) || /hike|walk/i.test(a.type))) {
-        const pc = vel.map(v => v && v > 0.8 ? Math.min(900, 1000 / v) : null), ok = pc.filter(Boolean).sort((p, q) => p - q);
-        charts.append(card('Tempo', lineChart(x, [{ y: pc.map(v => v == null ? null : -v), color: '#1565c0', label: 'Tempo', fmt: v => fmtT(-v) }], { xticks: xt, xfmt: (v, i) => xfmt(v, i), onHover, bands, min: -(ok[Math.floor(ok.length * .97)] || 600), max: -(ok[Math.floor(ok.length * .01)] || 180), label: 'Tempoverlauf in Minuten pro Kilometer' })));
-      } else if (vel) charts.append(card('Geschwindigkeit', lineChart(x, [{ y: vel.map(v => v == null ? null : v * 3.6), color: '#1565c0', label: 'km/h', fmt: v => v.toFixed(1) }], { xticks: xt, xfmt, onHover, bands })));
-      if (alt) charts.append(card('Höhe', lineChart(x, [{ y: alt, color: '#6d4c41', label: 'Höhe m', fill: true }], { xticks: xt, xfmt, onHover, bands, h: 110 })));
+      /* Reihen: Puls, Tempo oder Geschwindigkeit, Höhe */
+      const S = [];
+      if (hr) S.push({ t: 'Puls', y: hr, color: '#ff6b6b', label: 'Puls', aria: 'Pulsverlauf' });
+      let pcRaw = null;
+      if (vel && (isRun(a.type) || /hike|walk|snow/i.test(a.type))) {
+        pcRaw = vel.map(v => v && v > 0.8 ? Math.min(900, 1000 / v) : null); const ok = pcRaw.filter(Boolean).sort((p, q) => p - q);
+        S.push({ t: 'Tempo', y: pcRaw.map(v => v == null ? null : -v), color: '#6cb4ff', label: 'Tempo', fmt: v => fmtT(-v), min: -(ok[Math.floor(ok.length * .97)] || 600), max: -(ok[Math.floor(ok.length * .01)] || 180), aria: 'Tempoverlauf in Minuten pro Kilometer' });
+      } else if (vel) S.push({ t: 'Geschwindigkeit', y: vel.map(v => v == null ? null : v * 3.6), color: '#6cb4ff', label: 'km/h', fmt: v => v.toFixed(1) });
+      if (alt) S.push({ t: 'Höhe', y: alt, color: '#c9a48d', label: 'Höhe m', fill: true, h: 110 });
+      if (!S.length) return;
+      const tick = v => useD ? (v / 1000).toFixed(2) + ' km' : fmtT(v);
+      const info = h('span', { class: 'small muted', style: 'flex:1 1 240px' }), reset = h('button', { class: 'ghost mini', disabled: true, onclick: () => sync.set(null) }, 'Ganze Einheit');
+      /* Kennwerte des markierten Teilbereichs */
+      const onRange = r => {
+        reset.disabled = !r;
+        if (!r) { info.textContent = 'Teilbereich mit der Maus oder dem Finger im Diagramm markieren: Alle Diagramme und die Karte zeigen dann diesen Ausschnitt. Doppelklick zeigt wieder alles.'; if (map) map.fitBounds(L.latLngBounds(pts.map(p => [p[0], p[1]])), { padding: [20, 20] }); return; }
+        let i0 = 0, i1 = x.length - 1; while (i0 < i1 && x[i0] < r[0]) i0++; while (i1 > i0 && x[i1] > r[1]) i1--;
+        const avg = arr => { if (!arr) return null; let n = 0, sum = 0; for (let i = i0; i <= i1; i++) if (arr[i] != null && isFinite(arr[i])) { sum += arr[i]; n++; } return n ? sum / n : null; };
+        const secs = time ? time[i1] - time[i0] : null, m = dist ? dist[i1] - dist[i0] : null, hrA = avg(hr); let up = 0; if (alt) { let last = null; for (let i = i0; i <= i1; i++) { const v = alt[i]; if (v == null) continue; if (last != null && v - last > 0) up += v - last; last = v; } }
+        info.textContent = 'Ausschnitt: ' + [useD ? (x[i0] / 1000).toFixed(2) + ' bis ' + (x[i1] / 1000).toFixed(2) + ' km' : fmtT(x[i0]) + ' bis ' + fmtT(x[i1]), secs ? 'Dauer ' + fmtT(secs) : '', m ? km(m) : '', secs && m > 20 ? (pcRaw ? 'Ø ' + pace(m / secs) : 'Ø ' + (m / secs * 3.6).toFixed(1) + ' km/h') : '', hrA ? 'Ø Puls ' + Math.round(hrA) : '', alt ? '+' + Math.round(up) + ' m' : ''].filter(Boolean).join(' · ');
+        if (map) { const seg = ll.slice(i0, i1 + 1).filter(Boolean); if (seg.length > 1) map.fitBounds(L.latLngBounds(seg.map(p => [p[0], p[1]])), { padding: [30, 30], maxZoom: 18 }); }
+      };
+      const sync = chartSync(onRange);
+      const body = h('div');
+      const build = () => {
+        sync.subs.clear();
+        const over = LS.get('chartMode', 'getrennt') === 'ueber' && S.length > 1, hint = bandNote + 'Über das Diagramm fahren: Der Punkt auf der Karte folgt.';
+        if (over) rc(body, card('Verlauf', [legend(S.map(q => [q.color, q.label === 'km/h' ? 'Geschwindigkeit' : q.t])), lineChart(x, S.map(q => ({ ...q, fill: q.t === 'Höhe' })), { multi: true, sync, tick, xticks: xt, xfmt, onHover, bands, h: 300, label: 'Verlauf von ' + S.map(q => q.t).join(', ') + ' übereinander', hint: hint + ' Jede Kurve hat ihre eigene Skala, die Achse links gehört zur ersten Kurve.' })]));
+        else rc(body, S.map((q, k) => card(q.t, lineChart(x, [q], { sync, tick, xticks: xt, xfmt, onHover, bands, min: q.min, max: q.max, h: q.h, label: q.aria || q.t, hint: k ? '' : hint }))));
+        rc(modes, [['getrennt', 'Getrennt'], ['ueber', 'Übereinander']].map(([v, l]) => h('button', { class: ((LS.get('chartMode', 'getrennt') === v) ? '' : 'ghost ') + 'mini', 'aria-pressed': String(LS.get('chartMode', 'getrennt') === v), onclick: () => { LS.set('chartMode', v); build(); } }, l)));
+      };
+      const modes = h('div', { class: 'row', style: 'gap:6px' });
+      charts.append(h('div', { class: 'card charttools', style: 'margin-top:12px' }, h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, S.length > 1 ? modes : null, reset, info)), body);
+      build(); onRange(null);
     }).catch(() => { charts.append(h('p', { class: 'muted small' }, 'Für diese Einheit liegen keine Verlaufsdaten vor.')); });
     ivP.then(iv => {
       if (!iv) return; let wn = 0; const hasW = (iv.icu_intervals || []).some(q => q.type === 'WORK');
