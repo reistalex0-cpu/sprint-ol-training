@@ -41,11 +41,11 @@ function pairUp(ac, ev) {
 }
 
 /* ---------- Kurzauswertung pro Einheit ----------
-   Claude beurteilt jede neue absolvierte Einheit kurz (Urteil, Einheit, Nutzen, nächste Tage). Die Auswertung wird in den
+   Claude beurteilt jede neue absolvierte Einheit kurz (Fazit, Einheit, Nutzen, nächste Tage). Die Auswertung wird in den
    Daten gespeichert (auswertungen[id]) und damit zwischen den Geräten abgeglichen. Automatisch ab AUTO_AB, höchstens 2 pro Aufruf. */
 const AUTO_AB = '2026-12-21', assessing = new Map();
 const assessOf = id => (T.data.auswertungen || {})[id] || null;
-const verdict = txt => ((txt || '').split('\n').find(l => /Urteil/i.test(l)) || (txt || '').split('\n')[0] || '').replace(/\*\*/g, '').replace(/^\s*Urteil:\s*/i, '').trim();
+const verdict = txt => ((txt || '').split('\n').find(l => /Fazit|Urteil/i.test(l)) || (txt || '').split('\n')[0] || '').replace(/\*\*/g, '').replace(/^\s*(Fazit|Urteil):\s*/i, '').trim();
 function assess(a, force) {
   if (!force && assessOf(a.id)) return Promise.resolve(assessOf(a.id));
   if (assessing.has(a.id)) return assessing.get(a.id);
@@ -86,7 +86,7 @@ function assessCard(a) {
     rc(box, h('div', { class: 'spread' }, h('span', { class: 'lab' }, 'Kurzauswertung'), q && !state ? h('span', { class: 'small muted' }, 'Claude, ' + fmtDs(q.am.slice(0, 10))) : null),
       state === 'run' ? h('p', { class: 'muted small', style: 'margin:8px 0 0' }, 'Claude beurteilt die Einheit …') : null,
       err ? h('p', { class: 'small', style: 'margin:8px 0;color:var(--bad)' }, err) : null,
-      q && state !== 'run' ? h('div', { class: 'assess' }, md(q.text)) : null,
+      q && state !== 'run' ? h('div', { class: 'assess' }, md(q.text.replace(/\*\*Urteil:\*\*/g, '**Fazit:**'))) : null,
       state === 'run' ? null : h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'ghost mini', onclick: () => go(true) }, q ? 'Neu beurteilen' : 'Einheit beurteilen'), h('span', { class: 'small muted' }, 'Beurteilt Einheit und Nutzen anhand von Plan, Phase und Belastung.'))); };
   const go = force => { draw('run'); assess(a, force).then(() => draw()).catch(e => draw(null, e.message)); };
   if (assessOf(a.id) || !a.moving_time || !LS.get('autoAssess', true) || dOf(a) < AUTO_AB) draw(); else go(false);
@@ -304,7 +304,7 @@ views.heute = el => {
         h('div', { class: 'small muted' }, [sportName(last.type), km(last.distance), dur(last.moving_time), speedOrPace(last), last.average_heartrate ? Math.round(last.average_heartrate) + ' Puls' : '', last.total_elevation_gain ? '+' + Math.round(last.total_elevation_gain) + ' m' : '', last.icu_training_load ? 'Load ' + last.icu_training_load : ''].filter(Boolean).join(' · ')));
       lazyThumb(last, th);
       const vd = h('p', { class: 'small verdict', style: 'margin:8px 0 0' }); lastBox.append(vd);
-      const showV = () => { const q = assessOf(last.id); if (q) rc(vd, h('b', null, 'Urteil: '), verdict(q.text), ' ', h('a', { href: '#akt-' + last.id }, 'Auswertung')); };
+      const showV = () => { const q = assessOf(last.id); if (q) rc(vd, h('b', null, 'Fazit: '), verdict(q.text), ' ', h('a', { href: '#akt-' + last.id }, 'Auswertung')); };
       showV(); const runAuto = () => autoAssess(all).then(n => { if (n && vd.isConnected) showV(); });
       if (T.chat) runAuto(); else addEventListener('ta-chat-ready', runAuto, { once: true });
     }
