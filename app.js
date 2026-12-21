@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.14.0';
+const VERSION = '2.15.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -973,14 +973,83 @@ views.profil = el => {
     h('div', { class: 'row', style: 'margin-bottom:16px' }, h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Werte', [{ k: 'schwelleTempo', l: 'Schwellentempo (m:ss/km)' }, { k: 'schwellePuls', l: 'Schwellenpuls', t: 'number' }, { k: 'hfMax', l: 'HF max', t: 'number' }, { k: 'ftp', l: 'FTP (W)', t: 'number' }], w); if (v) { Object.assign(w, v); changed(); render(); } } }, 'Werte ändern')),
     editableText('Profil', () => data.profil.text, v => { data.profil.text = v; }));
 };
+/* SLF-Bulletin: öffentliche CAAML-Schnittstelle. Die Gesamtdatei ist gross (ca. 2 MB), deshalb wird nur der Auszug der eigenen Regionen 30 min zwischengespeichert. */
+const SLF = {
+  url: 'https://aws.slf.ch/api/bulletin/caaml/de/json', key: 'ta.slf', max: 30 * 60000, busy: null,
+  stufe: { low: [1, 'gering', '#ccff66'], moderate: [2, 'mässig', '#ffff00'], considerable: [3, 'erheblich', '#ff9900'], high: [4, 'gross', '#ff0000'], very_high: [5, 'sehr gross', '#a00000'], no_snow: [0, 'kein Schnee', '#cccccc'], no_rating: [0, 'keine Angabe', '#cccccc'] },
+  sub: { minus: '-', neutral: '=', plus: '+' },
+  problem: { new_snow: 'Neuschnee', wind_slab: 'Triebschnee', persistent_weak_layers: 'Altschnee', wet_snow: 'Nassschnee', gliding_snow: 'Gleitschnee', favourable_situation: 'Günstige Situation', no_distinct_avalanche_problem: 'Kein ausgeprägtes Lawinenproblem', cornices: 'Wechten' },
+  zeit: { all_day: '', earlier: 'Vormittag', later: 'Nachmittag' },
+  cached() { try { return JSON.parse(localStorage.getItem(this.key)); } catch { return null; } },
+  pick(j, ids) {
+    const out = {};
+    for (const b of j.bulletins || []) for (const id of ids) if ((b.regions || []).some(r => r.regionID === 'CH-' + id)) {
+      const ch = (b.customData || {}).CH || {};
+      out[id] = { gueltig: b.validTime, publiziert: b.publicationTime, naechste: b.nextUpdate,
+        stufen: (b.dangerRatings || []).map(d => ({ w: d.mainValue, sub: ((d.customData || {}).CH || {}).subdivision, zeit: d.validTimePeriod })),
+        probleme: (b.avalancheProblems || []).map(p => ({ typ: p.problemType, w: p.dangerRatingValue, zeit: p.validTimePeriod, text: p.comment, kern: ((p.customData || {}).CH || {}).coreZoneText, exp: p.aspects, hoehe: p.elevation })),
+        verlauf: (ch.dangerRatingEvolution || []).map(e => ({ d: e.date, w: (e.dangerRating || {}).mainValue })).sort((a, b) => a.d < b.d ? -1 : 1),
+        schnee: (b.snowpackStructure || {}).comment, wetter: (b.weatherForecast || {}).comment, tendenz: (b.tendency || []).map(t => t.comment).filter(Boolean).join('') };
+    }
+    return out;
+  },
+  async load(ids, force) {
+    const c = this.cached(), want = ids.join(',');
+    if (!force && c && c.ids === want && Date.now() - c.am < this.max && !(c.naechste && Date.now() > Date.parse(c.naechste) + 5 * 60000 && Date.now() - c.am > 5 * 60000)) return c;
+    if (!this.busy) this.busy = (async () => {
+      const r = await fetch(this.url, { cache: 'no-store' }); if (!r.ok) throw new Error('SLF antwortet mit ' + r.status);
+      const reg = this.pick(await r.json(), ids), n = Object.values(reg)[0];
+      const o = { am: Date.now(), ids: want, naechste: n && n.naechste, reg }; localStorage.setItem(this.key, JSON.stringify(o)); return o;
+    })().finally(() => { this.busy = null; });
+    return this.busy;
+  },
+  /* SLF liefert Texte teils als HTML. Es wird nur der Text übernommen, nie Markup. */
+  text(html) {
+    if (!html) return [];
+    const dec = t => new DOMParser().parseFromString(t.replace(/<[^>]*>/g, ' ').replace(/</g, '&lt;'), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+    const out = []; let ul = null, typ = 'p';
+    String(html).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').split(/(<\/?(?:h[1-6]|p|li|ul|ol|br)\b[^>]*>)/i).forEach(tok => {
+      const m = /^<(\/?)(h[1-6]|p|li|ul|ol|br)\b/i.exec(tok);
+      if (m) { if (!m[1]) typ = /^h/i.test(m[2]) ? 'h' : /^li$/i.test(m[2]) ? 'li' : 'p'; else if (/^(ul|ol)$/i.test(m[2])) typ = 'p'; return; }
+      const t = dec(tok); if (!t) return;
+      if (typ === 'li') { if (!ul) { ul = h('ul', null); out.push(ul); } ul.append(h('li', null, t)); }
+      else { ul = null; out.push(typ === 'h' ? h('p', { class: 'small', style: 'font-weight:600;margin-bottom:2px' }, t) : h('p', null, t)); }
+    });
+    return out;
+  },
+  zt(iso) { if (!iso) return ''; const d = new Date(iso); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '. ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); },
+  badge(w, sub) { const s = this.stufe[w] || [0, w || '?', '#cccccc']; return h('span', { class: 'pill', style: 'background:' + s[2] + ';color:' + (s[0] >= 4 ? '#fff' : '#14181d') + ';font-weight:700' }, (s[0] || '') + (sub && this.sub[sub] ? this.sub[sub] : '') + ' ' + s[1]); },
+  hoehe(e) { if (!e) return ''; const f = v => /^\d+$/.test(v) ? v + ' m' : v === 'treeline' ? 'Waldgrenze' : v; return e.lowerBound && e.upperBound ? f(e.lowerBound) + ' bis ' + f(e.upperBound) : e.lowerBound ? 'über ' + f(e.lowerBound) : e.upperBound ? 'unter ' + f(e.upperBound) : ''; },
+  card(b) {
+    if (!b) return h('p', { class: 'muted' }, 'Für diese Region liegt aktuell kein Bulletin vor.');
+    return h('div', null,
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, b.stufen.map(s => h('span', null, this.badge(s.w, s.sub), this.zeit[s.zeit] ? h('span', { class: 'muted small' }, ' ' + this.zeit[s.zeit]) : null))),
+      h('p', { class: 'muted small' }, 'Gültig ' + this.zt(b.gueltig && b.gueltig.startTime) + ' bis ' + this.zt(b.gueltig && b.gueltig.endTime) + (b.naechste ? '. Nächste Ausgabe ' + this.zt(b.naechste) : '')),
+      b.probleme.map(p => h('div', { style: 'margin:10px 0' },
+        h('p', { style: 'margin-bottom:2px' }, h('b', null, this.problem[p.typ] || p.typ), this.zeit[p.zeit] ? ' (' + this.zeit[p.zeit] + ')' : ''),
+        h('p', { class: 'small', style: 'margin:2px 0' }, p.kern ? p.kern : [(p.exp || []).join(', '), this.hoehe(p.hoehe)].filter(Boolean).join(', ')),
+        this.text(p.text))),
+      b.verlauf.length ? h('p', { class: 'small' }, 'Verlauf: ', b.verlauf.map((v, i) => [i ? '  ' : '', fmtDs(v.d) + ' ', this.badge(v.w)])) : null,
+      b.schnee ? h('details', null, h('summary', null, 'Schneedecke'), this.text(b.schnee)) : null,
+      b.wetter ? h('details', null, h('summary', null, 'Wetter'), this.text(b.wetter)) : null,
+      b.tendenz ? h('details', null, h('summary', null, 'Tendenz'), this.text(b.tendenz)) : null);
+  }
+};
 views.lawinen = el => {
+  const regs = data.lawinen.regionen, ids = regs.map(r => String(r.id)), boxes = {}, stand = h('span', { class: 'muted small' }, 'Bulletin wird geladen …');
+  const fill = c => { regs.forEach(r => rc(boxes[r.id], SLF.card(c.reg[r.id]))); stand.textContent = 'Stand SLF ' + SLF.zt((Object.values(c.reg)[0] || {}).publiziert) + ', abgerufen ' + SLF.zt(c.am); };
+  const laden = force => SLF.load(ids, force).then(fill).catch(e => { const c = SLF.cached(); if (c && c.ids === ids.join(',')) fill(c); stand.textContent = 'Abruf nicht möglich (' + e.message + ')' + (c ? '. Angezeigt wird der Stand von ' + SLF.zt(c.am) + '.' : '. Bitte PDF oder SLF-Seite verwenden.'); });
   rc(el, h('h1', null, 'Lawinenbulletin für Touren'),
     h('p', null, data.lawinen.hinweis || ''),
-    h('div', { class: 'grid' }, data.lawinen.regionen.map(r => h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, r.name), h('p', { class: 'muted small' }, 'SLF-Warnregion ' + r.id),
+    h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px' }, h('button', { class: 'ghost', onclick: () => { stand.textContent = 'Bulletin wird geladen …'; laden(true); } }, 'Aktualisieren'), stand),
+    h('div', { class: 'grid' }, regs.map(r => h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, r.name), h('p', { class: 'muted small' }, 'SLF-Warnregion ' + r.id),
+      boxes[r.id] = h('div', { class: 'slf' }, h('p', { class: 'muted' }, '…')),
       h('div', { class: 'row' }, h('a', { class: 'btn', style: 'display:inline-flex;align-items:center;text-decoration:none', href: 'https://aws.slf.ch/api/bulletin/document/regional/de/' + encodeURIComponent(r.id), target: '_blank', rel: 'noopener' }, 'Regionales Bulletin (PDF)'))))),
+    h('p', { class: 'muted small' }, 'Quelle: WSL-Institut für Schnee- und Lawinenforschung SLF. Massgebend ist das Bulletin auf slf.ch oder in White Risk.'),
     h('h2', null, 'Weitere Quellen'),
     h('ul', null, h('li', null, h('a', { href: 'https://www.slf.ch/de/lawinenbulletin-und-schneesituation/', target: '_blank', rel: 'noopener' }, 'SLF Lawinenbulletin und Schneesituation')), h('li', null, h('a', { href: 'https://whiterisk.ch/de/conditions', target: '_blank', rel: 'noopener' }, 'White Risk Verhältnisse'))),
     h('p', { class: 'muted small' }, 'Regel im Plan: Tour ersetzt den langen oder einen lockeren Lauf. Am Folgetag keine Laktat- oder Sprinteinheit.'));
+  laden(false);
 };
 
 /* ---------- Einstellungen ---------- */
