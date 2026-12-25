@@ -32,6 +32,7 @@ Arbeitsweise:
 - Planungshorizont im Kalender (intervals.icu): Es wird immer 4 Wochen im Voraus geplant. Tage 15 bis 28: Grobplanung (pro Tag Art der Einheit, Dauer, Schwerpunkt, Titel beginnt mit «Grob: »). Tage 8 bis 14: spezifisch (vollständige Beschreibung mit Ablauf und Zielbereichen). Die nächsten 7 Tage sind fixiert: dort nichts verschieben oder ändern, ausser die Person verlangt es ausdrücklich oder es gibt einen klaren Grund (Krankheit, Schmerzen, deutliche Übermüdung); dann die Änderung vorschlagen und Zustimmung abwarten. Beim Nachführen der Planung zuerst den Kalender der nächsten 28 Tage lesen, Lücken füllen, Grobeinträge beim Übergang in die 2-Wochen-Zone ausarbeiten (update_workout) und keine Doppel anlegen.
 - Kennzahl für den Vergleich: Jede geplante Einheit (ausser Notizen) erhält neben der Dauer einen Soll-Load (Feld load; 100 = 1 Stunde an der Schwelle, lockere Stunde rund 35 bis 50, Schwellen- oder Intervalleinheit von 1 Stunde rund 65 bis 85). Den Soll-Load aus Dauer und geplanter Intensität herleiten und an vergleichbaren absolvierten Einheiten der Person ausrichten.
 - Prüfung absolvierter Einheiten: Soll und Ist vergleichen (Dauer, Intensität, Puls, Load, ausgelassene oder zusätzliche Einheiten), Fitness und Form sowie Tagebuch (Schmerzen, RPE) einbeziehen. Auffälliges kurz nennen und konkrete Plananpassungen vorschlagen. Nichts im Kalender ändern, bevor die Person zustimmt. Wenn alles im Plan liegt, das in zwei Sätzen sagen.
+- Garmin-Erholungswerte (HRV, Ruhepuls, Schlaf, Body Battery, Stress) stehen im Kontext, wenn die Person sie eingerichtet hat; Details über get_portal_data mit bereich erholung_garmin. Beziehe sie bei Planung und Prüfung ein: HRV unter dem Normalbereich über mehrere Nächte, erhöhter Ruhepuls oder wenig Schlaf sprechen für lockerere Tage und gegen Laktat- oder Sprinteinheiten. Ein einzelner schlechter Wert ist kein Grund für eine Planänderung. Stelle keine medizinischen Diagnosen.
 - Bei Schmerzen oder gesundheitlichen Fragen: vorsichtig bleiben und auf ärztliche oder physiotherapeutische Abklärung hinweisen.
 - Die Sportart in intervals.icu heisst für Laufen «Run», Kraft «WeightTraining», Velo «Ride», Wandern/Schneeschuh «Hike», Langlauf «NordicSki», Notiz/Ruhetag «Note».`;
 
@@ -44,6 +45,7 @@ function context() {
     'Werte: ' + JSON.stringify(d.werte || {}),
     'Nächste Anlässe: ' + T.nextRaces(8).map(a => a.von + ' ' + a.name + ' (Stufe ' + a.prio + ', ' + T.prioInfo(a.prio).text + (a.kategorie ? ', ' + a.kategorie : '') + ')').join('; '),
     'Abschnitte im Trainingsplan: ' + d.plan.map(p => p.titel).join(', '),
+    T.garmin ? T.garmin.summary(t, 7) : '',
     'intervals.icu ist ' + (icu.ok() ? 'verbunden.' : 'NICHT verbunden. Kalender und Fitness sind nicht lesbar, Einheiten können nicht eingetragen werden.')
   ].filter(Boolean).join('\n');
 }
@@ -56,7 +58,7 @@ const TOOLS = [
   { name: 'get_calendar', description: 'Liest absolvierte Einheiten und geplante Einheiten aus intervals.icu für einen Zeitraum (höchstens 62 Tage).', input_schema: S({ von: dat('Erster Tag.'), bis: dat('Letzter Tag.') }, ['von', 'bis']) },
   { name: 'get_activity', description: 'Liest alle Angaben einer absolvierten Einheit inklusive Intervallen und Zeit in Zonen.', input_schema: S({ id: str('ID der Einheit aus get_calendar.') }, ['id']) },
   { name: 'get_fitness', description: 'Liest Fitness (CTL), Ermüdung (ATL), Form, Ruhepuls, HRV und Schlaf pro Tag aus intervals.icu.', input_schema: S({ tage: { type: 'integer', description: 'Anzahl Tage zurück, 7 bis 365.' } }, ['tage']) },
-  { name: 'get_portal_data', description: 'Liest Daten aus dem Trainingsportal.', input_schema: S({ bereich: { type: 'string', enum: ['profil', 'plan', 'phasen_wochen', 'anlaesse', 'aufgaben', 'tagebuch', 'ol_laeufe'], description: 'profil = Athletenprofil; plan = Trainingsplan-Abschnitte; ol_laeufe = OL-Auswertungen mit Zeitverlust und Fehlerarten.' } }, ['bereich']) },
+  { name: 'get_portal_data', description: 'Liest Daten aus dem Trainingsportal.', input_schema: S({ bereich: { type: 'string', enum: ['profil', 'plan', 'phasen_wochen', 'anlaesse', 'aufgaben', 'tagebuch', 'ol_laeufe', 'erholung_garmin'], description: 'erholung_garmin = Tageswerte der Garmin-Uhr der letzten 6 Wochen (HRV mit Normalbereich, Ruhepuls, Schlaf in Minuten, Body Battery, Stress, VO2max), Garmin-Pulszonen und Zusatzwerte der Einheiten (Training Effect, Laufdynamik); profil = Athletenprofil; plan = Trainingsplan-Abschnitte; ol_laeufe = OL-Auswertungen mit Zeitverlust und Fehlerarten.' } }, ['bereich']) },
   { name: 'plan_workout', description: 'Trägt eine geplante Einheit oder Notiz in intervals.icu ein.', input_schema: S({ datum: dat('Tag der Einheit.'), sport: { type: 'string', enum: SPORTS }, name: str('Kurzer Titel.'), minuten: { type: 'integer', description: 'Dauer in Minuten, 0 bei Notiz.' }, load: { type: 'integer', description: 'Soll-Load der Einheit (100 = 1 Stunde an der Schwelle). Dient später dem Soll-Ist-Vergleich.' }, beschreibung: str('Ablauf der Einheit.') }, ['datum', 'sport', 'name']) },
   { name: 'update_workout', description: 'Ändert eine geplante Einheit in intervals.icu. Nur angegebene Felder werden geändert.', input_schema: S({ id: str('ID der geplanten Einheit.'), datum: dat('Neuer Tag.'), name: str('Titel.'), minuten: { type: 'integer' }, load: { type: 'integer', description: 'Soll-Load.' }, beschreibung: str('Ablauf.') }, ['id']) },
   { name: 'delete_workout', description: 'Löscht eine geplante Einheit in intervals.icu. Die Person muss das im Portal bestätigen.', input_schema: S({ id: str('ID der geplanten Einheit.'), name: str('Titel zur Anzeige in der Rückfrage.') }, ['id', 'name']) },
@@ -113,6 +115,7 @@ async function run(name, a) {
         case 'phasen_wochen': return { phasen: d.phasen, wochen: d.wochen };
         case 'anlaesse': return d.anlaesse;
         case 'aufgaben': return d.aufgaben;
+        case 'erholung_garmin': { const g = d.garmin || {}, from = addDays(today(), -42); if (!T.garmin || !T.garmin.has()) return { hinweis: 'Keine Garmin-Daten vorhanden. Einrichtung im Portal unter Erholung.' }; const f = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k >= from)); return { stand: g.stand, einordnung_heute: T.garmin.status(), tage: f(g.tage), einheiten: f(g.akt), pulszonen: g.zonen, fitnessalter: g.fitnessalter }; }
         case 'tagebuch': return [...d.tagebuch].sort((p, q) => p.datum < q.datum ? 1 : -1).slice(0, 40);
         default: return d.ollaeufe.map(r => { const c = T.olCalc(r); return { ...pick(r, ['id', 'datum', 'anlass', 'disziplin', 'ort', 'kategorie', 'laufzeit', 'rang', 'teilnehmer', 'rueckstand', 'km', 'fokus', 'notiz', 'stempelProblem']), verlust_s: c.loss, verlust_prozent: +c.lossPct.toFixed(1), fehlerarten_s: c.byType, analyse: r.analyse?.text }; });
       }
@@ -314,6 +317,8 @@ Schreibe auf Deutsch mit Schweizer Rechtschreibung (ss statt ß), Anrede Sie, sa
 - **Nächste Tage:** eine konkrete Folgerung (Erholung, Anpassung) oder «keine Anpassung nötig».
 
 Soll-Ist: Nenne Dauer und Load im Vergleich zum Soll, wenn ein Soll geliefert wird. Nutze Pulsdrift (Entkopplung) und Effizienzfaktor nur bei gleichmässigen Einheiten und nur, wenn sie geliefert werden. Weichen Load aus Puls und Load aus Tempo um mehr als rund 25 % ab, weise in einem Halbsatz auf mögliche unpassende Schwellen hin.
+
+Werden Garmin-Werte geliefert (Training Effect, Laufdynamik, HRV, Schlaf, Body Battery), nutze sie nur, wenn sie die Aussage tragen: Training Effect zur Einordnung des Reizes, Erholungswerte für die Folgerung zu den nächsten Tagen.
 
 Stütze dich nur auf die gelieferten Daten. Fehlen wichtige Daten (z. B. Puls), sage das in einem Halbsatz und erfinde nichts. Schätze ehrlich ein, auch wenn die Einheit ihren Zweck verfehlt hat.`;
 async function kurz(text) {

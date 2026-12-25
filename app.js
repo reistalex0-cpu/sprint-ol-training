@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.15.0';
+const VERSION = '2.16.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -138,7 +138,7 @@ function toast(msg, ms = 3000) {
 
 /* ---------- Daten ---------- */
 function emptyData() {
-  return { schema: 1, aktualisiert: new Date().toISOString(), profil: { text: '' }, werte: {}, phasen: [], wochen: [], plan: [], anlaesse: [], aufgaben: [], reise: '', lawinen: { regionen: [{ name: 'Alpstein, Alvier (Säntis)', id: '3222' }, { name: 'Appenzeller Alpen (Kronberg)', id: '3211' }] }, tagebuch: [], ollaeufe: [], auftraege: [], auswertungen: {} };
+  return { schema: 1, aktualisiert: new Date().toISOString(), profil: { text: '' }, werte: {}, phasen: [], wochen: [], plan: [], anlaesse: [], aufgaben: [], reise: '', lawinen: { regionen: [{ name: 'Alpstein, Alvier (Säntis)', id: '3222' }, { name: 'Appenzeller Alpen (Kronberg)', id: '3211' }] }, tagebuch: [], ollaeufe: [], auftraege: [], auswertungen: {}, garmin: {} };
 }
 function normalize(d) {
   const e = emptyData();
@@ -1134,7 +1134,7 @@ function render() {
   if (hsh.startsWith('akt-')) { name = 'aktivitaet'; arg = hsh.slice(4); }
   if (hsh.startsWith('plan-')) { name = 'einheit'; arg = hsh.slice(5); }
   if (!views[name]) name = 'heute';
-  const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'einstellungen', 'mehr'].includes(name);
+  const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'erholung', 'einstellungen', 'mehr'].includes(name);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + ({ olEdit: 'ol', aktivitaet: 'kalender', einheit: 'kalender' }[name] || name)) || a.removeAttribute('aria-current'));
   document.querySelectorAll('#tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   $('#tabs a[href="#mehr"]').classList.toggle('on', moreTab);

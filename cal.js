@@ -89,8 +89,10 @@ function assess(a, force) {
       Array.isArray(zt) && zt.some(Boolean) ? 'Zeit in Pulszonen Z1 bis Z' + zt.length + ' (min): ' + zt.map(s => Math.round((s || 0) / 60)).join(', ') : '',
       a.description ? 'Notiz zur Einheit: ' + String(a.description).slice(0, 600) : '',
       metrics(a).length ? 'Kennzahlen: ' + metrics(a).map(q => q.txt).join('; ') : '',
+      T.garmin ? T.garmin.activityText(a) : '',
       plan ? 'GEPLANT WAR: ' + [plan.name, sportName(plan.type), dur(plan.moving_time) ? 'Soll-Dauer ' + dur(plan.moving_time) + ' (Ist ' + dev(a.moving_time, plan.moving_time) + ')' : '', plan.icu_training_load ? 'Soll-Load ' + plan.icu_training_load + ' (Ist ' + dev(a.icu_training_load, plan.icu_training_load) + ')' : ''].filter(Boolean).join(', ') + (plan.description ? '\nBeschreibung Plan: ' + String(plan.description).slice(0, 900) : '') : 'GEPLANT WAR: keine zugeordnete geplante Einheit.',
       'UMFELD: ' + [ph ? 'Phase ' + ph.name + (ph.schwerpunkt ? ' (' + ph.schwerpunkt + ')' : '') : '', wk ? 'Wochenziel ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total' : '', w ? 'Fitness ' + num(w.ctl) + ', Ermüdung ' + num(w.atl) + ', Form ' + num(w.ctl - w.atl) : '', race ? 'Hauptziel ' + race.name + ' in ' + Math.max(0, daysBetween(day, race.von)) + ' Tagen' : '', d.werte?.schwellePuls ? 'Schwellenpuls ' + d.werte.schwellePuls : '', d.werte?.hfMax ? 'HFmax ' + d.werte.hfMax : ''].filter(Boolean).join('; '),
+      T.garmin ? T.garmin.summary(addDays(day, 1) <= today() ? addDays(day, 1) : day, 4) : '',
       'LETZTE 7 TAGE DAVOR:\n' + (ac.filter(x => x.type && x.id !== a.id).map(line).join('\n') || 'keine Einheiten')].filter(Boolean).join('\n');
     const out = await T.chat.kurz(text);
     (d.auswertungen || (d.auswertungen = {}))[a.id] = { text: out, am: new Date().toISOString(), datum: day };
@@ -311,7 +313,7 @@ views.heute = el => {
   const races = T.nextRaces(4);
   const raceBox = h('div', { class: 'card' }, h('div', { class: 'spread' }, h('h2', { style: 'margin:0' }, 'Anlässe'), h('a', { href: '#anlaesse', class: 'small' }, 'Alle')),
     h('ul', { class: 'list' }, races.map(a => h('li', null, h('span', { class: 'date' }, fmtDs(a.von)), h('div', { style: 'flex:1' }, a.name, ' ', h('span', { class: 'tag prio' + a.prio }, a.prio), h('div', { class: 'small muted' }, T.prioInfo(a.prio).text)), h('span', { class: 'small muted' }, daysBetween(t, a.von) > 0 ? daysBetween(t, a.von) + ' T' : 'jetzt')))));
-  rc(el, hero, h('div', { class: 'tiles' }, formBox, volBox, lastBox, raceBox1, loadBox),
+  rc(el, hero, h('div', { class: 'tiles' }, formBox, T.garmin ? T.garmin.tile() : null, volBox, lastBox, raceBox1, loadBox),
     h('div', { class: chatBox ? 'home' : null, style: 'margin-top:14px' }, chatBox, h('div', { style: 'display:grid;gap:14px' }, dayBox, raceBox, taskBox)));
 
   if (!icu.ok()) { dayBox.append(T.noIcu()); return; }
@@ -584,7 +586,7 @@ views.aktivitaet = (el, id) => {
         kpi(a.average_cadence ? Math.round(a.average_cadence * (isRun(a.type) && a.average_cadence < 120 ? 2 : 1)) : '', 'Kadenz'), kpi(a.icu_average_watts ? Math.round(a.icu_average_watts) + ' W' : '', 'Ø Leistung'),
         kpi(a.icu_rpe || a.perceived_exertion || '', 'RPE'), kpi(a.feel || '', 'Gefühl (1 bis 5)'), kpi(a.calories || '', 'kcal'), kpi(a.elapsed_time && a.elapsed_time - a.moving_time > 120 ? dur(a.elapsed_time) : '', 'Gesamtzeit')),
       stub ? null : assessCard(a),
-      planBox, metricsCard(a),
+      planBox, metricsCard(a), T.garmin ? T.garmin.activityCard(a) : null,
       a.description ? h('div', { class: 'card', style: 'margin-bottom:12px' }, T.steps(a.description)) : null,
       mapBox, charts,
       h('div', { class: 'grid', style: 'margin-top:12px' }, zoneBar(a.icu_hr_zone_times, 'Zeit in Pulszonen'), zoneBar(a.pace_zone_times, 'Zeit in Tempozonen'), zoneBar(a.icu_zone_times, 'Zeit in Leistungszonen')),
@@ -687,5 +689,5 @@ views.fitness = el => {
   }).catch(T.catchView(body));
 };
 
-Object.assign(T, { latlngOf, streamOf, getStreams, lineChart, baseLayers, sportName, sportColor, dur, km, pace });
+Object.assign(T, { latlngOf, streamOf, getStreams, lineChart, baseLayers, sportName, sportColor, dur, km, pace, kpi, num, legend });
 }

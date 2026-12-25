@@ -1,0 +1,24 @@
+Trainingsportal: Garmin-Daten abrufen
+=====================================
+
+Zweck: Erholungs- und Gesundheitsdaten der Garmin-Uhr (HRV, Schlaf, Ruhepuls, Body Battery, Stress, VO2max,
+Zonen, Zusatzwerte der Einheiten) ins Trainingsportal holen. Es wird nur gelesen.
+
+Einrichten (einmalig, am PC)
+1. https://connect.garmin.com/app/settings/personalApiToken oeffnen, anmelden, Schluessel erstellen
+   (Bedingungen lesen, Laufzeit waehlen, Schluessel kopieren; er wird nur einmal angezeigt).
+2. Garmin-Abruf.cmd doppelklicken, Schluessel einfuegen, Enter.
+3. Optional: Garmin-automatisch-einrichten.cmd doppelklicken (Abruf alle 2 Stunden).
+4. Optional, einmalig fuer den Rueckblick: Eingabeaufforderung in diesem Ordner, dann
+   Garmin-Abruf.cmd -Tage 365
+
+Sicherheit
+- Der Schluessel liegt nur auf diesem PC unter %LOCALAPPDATA%\Trainingsportal, verschluesselt fuer Ihr
+  Windows-Konto. Er liegt nicht in diesem Ordner und nicht im Google Drive.
+- Schluessel nie in einen Chat, ein Dokument oder eine Webseite einfuegen.
+- Neuer Schluessel (abgelaufen oder ersetzt): Garmin-Abruf.cmd -NeuerSchluessel
+- Automatik entfernen: Garmin-automatisch-entfernen.cmd
+
+Dateien
+- garmin-roh.json: letzter Abruf, wird vom Portal eingelesen.
+- garmin-abruf.log: Protokoll des letzten Laufs (ohne Schluessel).
