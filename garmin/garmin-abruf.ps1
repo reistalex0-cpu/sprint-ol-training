@@ -17,7 +17,9 @@ param(
   [switch]$Still
 )
 $ErrorActionPreference = 'Stop'
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+# TLS 1.2 und, wo Windows es kann, TLS 1.3 zulassen (Windows PowerShell 5.1 nutzt sonst veraltete Vorgaben)
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]12288 }
+catch { try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {} }
 
 $Basis = 'https://personal.connectapi.garmin.com'
 if ($env:TA_GARMIN_BASIS) { $Basis = $env:TA_GARMIN_BASIS.TrimEnd('/') }   # nur für Tests
@@ -61,6 +63,57 @@ function HttpStatus($Fehlerobjekt) {
   return 0
 }
 
+# ---------- Anfrage an Garmin ----------
+# Zuerst über .NET. Scheitert der Aufbau der verschlüsselten Verbindung (ältere Windows-Vorgaben),
+# übernimmt das mit Windows gelieferte curl.exe. Die Anmeldedaten gehen dabei über die Standardeingabe,
+# nicht über die Befehlszeile.
+$script:Curl = $false
+if ($env:TA_GARMIN_CURL) { $script:Curl = $true }                             # nur für Tests
+$CurlExe = 'curl.exe'
+if (-not (Get-Command $CurlExe -ErrorAction SilentlyContinue)) { $CurlExe = 'curl' }
+function AnfrageNet([string]$Methode, [string]$Url, [string]$Auth, [string]$Accept) {
+  $wc = New-Object System.Net.WebClient
+  $wc.Encoding = [Text.Encoding]::UTF8
+  $wc.Headers.Add('Authorization', $Auth)
+  $wc.Headers.Add('Accept', $Accept)
+  try {
+    if ($Methode -eq 'POST') { $t = $wc.UploadString($Url, 'POST', '') } else { $t = $wc.DownloadString($Url) }
+    return @{ Status = 200; Text = $t; Meldung = '' }
+  }
+  catch { return @{ Status = (HttpStatus $_); Text = ''; Meldung = $_.Exception.Message } }
+  finally { $wc.Dispose() }
+}
+function AnfrageCurl([string]$Methode, [string]$Url, [string]$Auth, [string]$Accept) {
+  if (-not (Get-Command $CurlExe -ErrorAction SilentlyContinue)) { return @{ Status = 0; Text = ''; Meldung = 'curl.exe fehlt auf diesem PC' } }
+  $tmp = Join-Path $Lokal ('antwort-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+  $cfg = 'header = "Authorization: ' + $Auth + '"' + "`n" + 'header = "Accept: ' + $Accept + '"' + "`n"
+  if ($Methode -eq 'POST') { $cfg += 'header = "Content-Length: 0"' + "`n" }
+  $ErrorActionPreference = 'Continue'   # Meldungen von curl.exe dürfen den Lauf nicht abbrechen
+  try {
+    $code = ($cfg | & $CurlExe -sS -K - -X $Methode --max-time 60 -o $tmp -w '%{http_code}' $Url 2>&1 | Out-String).Trim()
+    $t = ''
+    if (Test-Path $tmp) { $t = [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8) }
+    if ($code -match '^\d{3}$') {
+      $st = [int]$code
+      if ($st -ge 200 -and $st -lt 300) { return @{ Status = 200; Text = $t; Meldung = '' } }
+      if ($st -eq 0) { return @{ Status = 0; Text = ''; Meldung = 'keine Verbindung' } }
+      return @{ Status = $st; Text = ''; Meldung = "HTTP $st" }
+    }
+    return @{ Status = 0; Text = ''; Meldung = ($code -replace '\d{3}$', '').Trim() }
+  }
+  catch { return @{ Status = 0; Text = ''; Meldung = $_.Exception.Message } }
+  finally { if (Test-Path $tmp) { Remove-Item -Force $tmp } }
+}
+function Anfrage([string]$Methode, [string]$Url, [string]$Auth, [string]$Accept) {
+  if (-not $script:Curl) {
+    $r = AnfrageNet $Methode $Url $Auth $Accept
+    if ($r.Status -ne 0) { return $r }
+    $script:Curl = $true
+    $script:Log.Add((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  Hinweis: Verbindung über .NET nicht möglich (' + $r.Meldung + '), weiter mit curl.exe.')
+  }
+  return (AnfrageCurl $Methode $Url $Auth $Accept)
+}
+
 # ---------- Schlüssel ----------
 if (-not (Test-Path $Lokal)) { New-Item -ItemType Directory -Force -Path $Lokal | Out-Null }
 $Key = $null
@@ -94,20 +147,13 @@ function TokenAblauf([string]$Jwt) {
 }
 function JetztUnix { return [long]([DateTime]::UtcNow - (New-Object DateTime 1970, 1, 1, 0, 0, 0, ([DateTimeKind]::Utc))).TotalSeconds }
 function NeuesToken {
-  $wc = New-Object System.Net.WebClient
-  $wc.Encoding = [Text.Encoding]::UTF8
-  $wc.Headers.Add('Authorization', 'ApiKey ' + $Key)
-  $wc.Headers.Add('Accept', '*/*')
-  try { $t = $wc.UploadString($Basis + $TokenPfad, 'POST', '') }
-  catch {
-    $st = HttpStatus $_
-    if ($st -eq 401 -or $st -eq 403) { throw "Garmin lehnt den Schlüssel ab (HTTP $st). Schlüssel abgelaufen oder gelöscht? Neu einrichten mit: Garmin-Abruf.cmd -NeuerSchluessel" }
-    if ($st -eq 429) { throw 'Garmin meldet zu viele Anfragen (HTTP 429). Später erneut versuchen.' }
-    if ($st) { throw "Anmeldung bei Garmin fehlgeschlagen (HTTP $st)." }
-    throw ('Garmin ist nicht erreichbar: ' + $_.Exception.Message)
-  }
-  finally { $wc.Dispose() }
-  $t = $t.Trim()
+  $r = Anfrage 'POST' ($Basis + $TokenPfad) ('ApiKey ' + $Key) '*/*'
+  $st = $r.Status
+  if ($st -eq 401 -or $st -eq 403) { throw "Garmin lehnt den Schlüssel ab (HTTP $st). Schlüssel abgelaufen oder gelöscht? Neu einrichten mit: Garmin-Abruf.cmd -NeuerSchluessel" }
+  if ($st -eq 429) { throw 'Garmin meldet zu viele Anfragen (HTTP 429). Später erneut versuchen.' }
+  if ($st -eq 0) { throw ('Garmin ist nicht erreichbar: ' + $r.Meldung) }
+  if ($st -ne 200) { throw "Anmeldung bei Garmin fehlgeschlagen (HTTP $st)." }
+  $t = $r.Text.Trim()
   if ($t.Split('.').Length -lt 3) { throw 'Garmin hat kein gültiges Zugriffstoken geliefert.' }
   [IO.File]::WriteAllText($TokenDatei, (Schuetze $t), $Utf8)
   return $t
@@ -127,27 +173,22 @@ function Hole([string]$Name, [string]$Pfad, [bool]$Wiederholt = $false) {
   if ($script:Stopp) { return 'null' }
   $script:Aufrufe++
   Start-Sleep -Milliseconds 250
-  $wc = New-Object System.Net.WebClient
-  $wc.Encoding = [Text.Encoding]::UTF8
-  $wc.Headers.Add('Authorization', 'Bearer ' + $script:Token)
-  $wc.Headers.Add('Accept', 'application/json')
-  try {
-    $t = $wc.DownloadString($Basis + $Pfad)
+  $r = Anfrage 'GET' ($Basis + $Pfad) ('Bearer ' + $script:Token) 'application/json'
+  $st = $r.Status
+  if ($st -eq 200) {
+    $t = $r.Text
     if ($null -eq $t) { return 'null' }
     $t = $t.Trim()
     if ($t.Length -eq 0) { return 'null' }
     if (-not ($t.StartsWith('{') -or $t.StartsWith('['))) { $script:Fehler.Add("${Name}: unerwartete Antwort"); return 'null' }
     return $t
   }
-  catch {
-    $st = HttpStatus $_
-    if ($st -eq 401 -and -not $Wiederholt) { $wc.Dispose(); $script:Token = NeuesToken; return (Hole $Name $Pfad $true) }
-    if ($st -eq 429) { $script:Stopp = $true; $script:Fehler.Add("${Name}: Garmin meldet zu viele Anfragen (HTTP 429), Abruf vorzeitig beendet"); Sag 'Garmin meldet zu viele Anfragen. Der Abruf endet hier, der Rest folgt beim nächsten Lauf.'; return 'null' }
-    if ($st -eq 204 -or $st -eq 404) { return 'null' }
-    if ($st) { $script:Fehler.Add("${Name}: HTTP $st") } else { $script:Fehler.Add("${Name}: " + $_.Exception.Message) }
-    return 'null'
-  }
-  finally { $wc.Dispose() }
+  if ($st -eq 401 -and -not $Wiederholt) { $script:Token = NeuesToken; return (Hole $Name $Pfad $true) }
+  if ($st -eq 429) { $script:Stopp = $true; $script:Fehler.Add("${Name}: Garmin meldet zu viele Anfragen (HTTP 429), Abruf vorzeitig beendet"); Sag 'Garmin meldet zu viele Anfragen. Der Abruf endet hier, der Rest folgt beim nächsten Lauf.'; return 'null' }
+  if ($st -eq 204 -or $st -eq 404) { return 'null' }
+  if ($st) { $script:Fehler.Add("${Name}: HTTP $st") }
+  else { $script:Stopp = $true; $script:Fehler.Add("${Name}: keine Verbindung zu Garmin (" + $r.Meldung + '), Abruf beendet'); Sag 'Keine Verbindung zu Garmin. Der Abruf endet hier.' }
+  return 'null'
 }
 function D([DateTime]$d) { return $d.ToString('yyyy-MM-dd') }
 
@@ -197,6 +238,14 @@ for ($i = 0; $i -lt 3; $i++) {
 }
 
 # ---------- Ausgabe ----------
+$MitDaten = @($Teile | Where-Object { -not $_.EndsWith('"daten":null}') }).Count
+if ($MitDaten -eq 0) {
+  Sag 'FEHLER: Garmin hat keine Daten geliefert. Die bisherige Datei bleibt unverändert.'
+  foreach ($f in $script:Fehler) { Sag ('  Hinweis: ' + $f) }
+  [IO.File]::WriteAllLines($LogDatei, $script:Log, $Utf8)
+  if (-not $Still) { Write-Host ''; Read-Host 'Enter zum Schliessen' | Out-Null }
+  exit 1
+}
 $FehlerJson = ($script:Fehler | ForEach-Object { JsonText $_ }) -join ','
 $Json = '{"typ":"trainingsportal-garmin","version":1,"stand":' + (JsonText ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))) +
   ',"von":' + (JsonText (D $Von)) + ',"bis":' + (JsonText (D $Heute)) + ',"vollstaendig":' + $(if ($script:Stopp) { 'false' } else { 'true' }) +
