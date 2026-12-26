@@ -174,7 +174,7 @@ function lv95(lat, lng) { // Näherungsformeln swisstopo, Genauigkeit rund 1 m
 function mapantImg(lev, row, col) {
   const key = lev + '/' + row + '/' + col, c = MAPANT.cache;
   if (c.has(key)) { const v = c.get(key); c.delete(key); c.set(key, v); return v; }
-  const pr = new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => { c.delete(key); res(null); }; im.src = 'https://mapant.ch/' + key + '.png'; });
+  const pr = new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => { c.delete(key); res(null); }; im.src = 'https://www.mapant.ch/' + key + '.png'; });
   c.set(key, pr); if (c.size > 48) c.delete(c.keys().next().value);
   return pr;
 }
