@@ -162,8 +162,58 @@ function lazyThumb(a, box) {
 }
 
 /* ---------- Karten ---------- */
+/* ---------- MapAnt (OL-Karte der Schweiz, OCAD AG, CC BY 4.0) ----------
+   Kacheln liegen im Schweizer Koordinatensystem LV95 (1000 px, 512 bis 1 m pro Bildpunkt).
+   Jede Leaflet-Kachel wird daraus auf einer Zeichenfläche entzerrt (affin je Kachel). */
+const MAPANT = { e0: 2480000, n0: 1302000, res: [512, 256, 128, 64, 32, 16, 8, 4, 2, 1], w: [1, 2, 3, 6, 11, 22, 45, 89, 177, 354], h: [1, 1, 2, 4, 8, 15, 29, 57, 114, 227], cache: new Map() };
+function lv95(lat, lng) { // Näherungsformeln swisstopo, Genauigkeit rund 1 m
+  const f = (lat * 3600 - 169028.66) / 10000, l = (lng * 3600 - 26782.5) / 10000;
+  return [2600072.37 + 211455.93 * l - 10938.51 * l * f - 0.36 * l * f * f - 44.54 * l * l * l,
+    1200147.07 + 308807.95 * f + 3745.25 * l * l + 76.63 * f * f - 194.56 * l * l * f + 119.79 * f * f * f];
+}
+function mapantImg(lev, row, col) {
+  const key = lev + '/' + row + '/' + col, c = MAPANT.cache;
+  if (c.has(key)) { const v = c.get(key); c.delete(key); c.set(key, v); return v; }
+  const pr = new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => { c.delete(key); res(null); }; im.src = 'https://mapant.ch/' + key + '.png'; });
+  c.set(key, pr); if (c.size > 48) c.delete(c.keys().next().value);
+  return pr;
+}
+function mapantLayer() {
+  const Layer = L.GridLayer.extend({
+    createTile(coords, done) {
+      const ts = this.getTileSize().x, dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cv = document.createElement('canvas'); cv.width = cv.height = Math.round(ts * dpr);
+      const map = this._map, z = coords.z, o = coords.scaleBy(this.getTileSize());
+      const at = (dx, dy) => { const ll = map.unproject([o.x + dx, o.y + dy], z); return lv95(ll.lat, ll.lng); };
+      const p0 = at(0, 0), p1 = at(ts, 0), p2 = at(0, ts), p3 = at(ts, ts);
+      const ex = (p1[0] - p0[0]) / ts, nx = (p1[1] - p0[1]) / ts, ey = (p2[0] - p0[0]) / ts, ny = (p2[1] - p0[1]) / ts;
+      const det = ex * ny - ey * nx, mpp = Math.hypot(ex, nx) / dpr;
+      let lev = 9; while (lev > 0 && MAPANT.res[lev - 1] <= mpp * 1.45) lev--;
+      const r = MAPANT.res[lev], size = 1000 * r;
+      const es = [p0[0], p1[0], p2[0], p3[0]], ns = [p0[1], p1[1], p2[1], p3[1]];
+      const c0 = Math.max(0, Math.floor((Math.min(...es) - MAPANT.e0) / size)), c1 = Math.min(MAPANT.w[lev] - 1, Math.floor((Math.max(...es) - MAPANT.e0) / size));
+      const r0 = Math.max(0, Math.floor((MAPANT.n0 - Math.max(...ns)) / size)), r1 = Math.min(MAPANT.h[lev] - 1, Math.floor((MAPANT.n0 - Math.min(...ns)) / size));
+      const jobs = [];
+      for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) jobs.push(mapantImg(lev, row, col).then(im => ({ im, row, col })));
+      if (!jobs.length || !det) { setTimeout(() => done(null, cv), 0); return cv; }
+      Promise.all(jobs).then(list => {
+        const ctx = cv.getContext('2d');
+        for (const { im, row, col } of list) {
+          if (!im) continue;
+          const dE = MAPANT.e0 + col * size - p0[0], dN = MAPANT.n0 - row * size - p0[1];
+          ctx.setTransform(dpr * ny * r / det, -dpr * nx * r / det, dpr * ey * r / det, -dpr * ex * r / det, dpr * (ny * dE - ey * dN) / det, dpr * (ex * dN - nx * dE) / det);
+          ctx.drawImage(im, -0.3, -0.3, 1000.6, 1000.6);
+        }
+        done(null, cv);
+      });
+      return cv;
+    }
+  });
+  return new Layer({ minZoom: 8, maxZoom: 20, bounds: [[45.75, 5.9], [47.85, 10.55]], attribution: '© <a href="https://www.mapant.ch" target="_blank" rel="noopener">MapAnt.ch</a>, OCAD AG (CC BY 4.0), Daten swisstopo' });
+}
 function baseLayers() {
   return {
+    'OL-Karte (MapAnt)': mapantLayer(),
     'Landeskarte (swisstopo)': L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 19, maxNativeZoom: 18, attribution: '© swisstopo' }),
     'Luftbild (swisstopo)': L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 20, maxNativeZoom: 19, attribution: '© swisstopo' }),
     'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' })
