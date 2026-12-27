@@ -636,7 +636,7 @@ views.aktivitaet = (el, id) => {
         kpi(a.average_cadence ? Math.round(a.average_cadence * (isRun(a.type) && a.average_cadence < 120 ? 2 : 1)) : '', 'Kadenz'), kpi(a.icu_average_watts ? Math.round(a.icu_average_watts) + ' W' : '', 'Ø Leistung'),
         kpi(a.icu_rpe || a.perceived_exertion || '', 'RPE'), kpi(a.feel || '', 'Gefühl (1 bis 5)'), kpi(a.calories || '', 'kcal'), kpi(a.elapsed_time && a.elapsed_time - a.moving_time > 120 ? dur(a.elapsed_time) : '', 'Gesamtzeit')),
       stub ? null : assessCard(a),
-      planBox, metricsCard(a), T.garmin ? T.garmin.activityCard(a) : null,
+      planBox, metricsCard(a), T.garmin ? T.garmin.activityCard(a) : null, T.garmin && T.garmin.detailBox ? T.garmin.detailBox(a) : null,
       a.description ? h('div', { class: 'card', style: 'margin-bottom:12px' }, T.steps(a.description)) : null,
       mapBox, charts,
       h('div', { class: 'grid', style: 'margin-top:12px' }, zoneBar(a.icu_hr_zone_times, 'Zeit in Pulszonen'), zoneBar(a.pace_zone_times, 'Zeit in Tempozonen'), zoneBar(a.icu_zone_times, 'Zeit in Leistungszonen')),
@@ -698,6 +698,8 @@ views.aktivitaet = (el, id) => {
       const modes = h('div', { class: 'row', style: 'gap:6px' });
       charts.append(h('div', { class: 'card charttools', style: 'margin-top:12px' }, h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, S.length > 1 ? modes : null, reset, info)), body);
       build(); onRange(null);
+      /* Kurven der Uhr (Leistung, Laufdynamik) nachladen und mit den übrigen Diagrammen koppeln */
+      if (T.garmin && T.garmin.curves && time) T.garmin.curves(a, time).then(extra => { if (extra && extra.length && document.body.contains(body)) { S.push(...extra); build(); } }).catch(e => console.error(e));
     }).catch(() => { charts.append(h('p', { class: 'muted small' }, 'Für diese Einheit liegen keine Verlaufsdaten vor.')); });
     ivP.then(iv => {
       if (!iv) return; let wn = 0; const hasW = (iv.icu_intervals || []).some(q => q.type === 'WORK');

@@ -60,6 +60,16 @@
           } break;
           case 'vo2max': for (const q of arr(x)) { const a = q && q.generic, c = q && q.cycling; if (a && isD(a.calendarDate)) put(day(a.calendarDate), 'vo2', r1(a.vo2MaxPreciseValue || a.vo2MaxValue)); if (c && isD(c.calendarDate)) put(day(c.calendarDate), 'vo2Velo', r1(c.vo2MaxPreciseValue || c.vo2MaxValue)); } break;
           case 'gewicht': for (const q of arr(x)) { const k = isD(q.calendarDate) ? q.calendarDate : null; if (!k || q.weight == null) continue; const o = day(k); put(o, 'gewicht', r1(q.weight > 500 ? q.weight / 1000 : q.weight)); put(o, 'fett', r1(q.bodyFat)); } break;
+          case 'trinken': for (const q of arr(x)) { if (!isD(q.calendarDate)) continue; const o = day(q.calendarDate); put(o, 'trink', q.valueInML > 0 ? rd(q.valueInML) : null); put(o, 'trinkZiel', q.goalInML > 0 ? rd(q.goalInML) : null); } break;
+          case 'gewichtsziel': { const z = arr(x.userGoals).filter(q => q.goalValue > 0).pop(), r = arr(x.userGoalRanges).filter(q => q.lowWeightGoalInGrams > 0 || q.highWeightGoalInGrams > 0).pop();
+            g.gewichtsziel = z || r ? { kg: z ? r1(z.goalValue / 1000) : null, von: r && r.lowWeightGoalInGrams ? r1(r.lowWeightGoalInGrams / 1000) : null, bis: r && r.highWeightGoalInGrams ? r1(r.highWeightGoalInGrams / 1000) : null } : null; } break;
+          case 'aktiv_alltag': { const ts = v => typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v.replace(' ', 'T')) : NaN, list = [];
+            for (const q of arr(x)) { const a = ts(q.startTimestampLocal), b = ts(q.endTimestampLocal), tag = isD(q.calendarDate) ? q.calendarDate : isFinite(a) ? new Date(a).toISOString().slice(0, 10) : null; if (!tag) continue;
+              const o = { tag }; put(o, 'name', typeof q.activityName === 'string' ? q.activityName.slice(0, 60) : null); put(o, 'typ', typeof q.wellnessActivityType === 'string' ? q.wellnessActivityType.slice(0, 40) : null); put(o, 'min', isFinite(a) && isFinite(b) && b > a ? Math.round((b - a) / 60000) : null);
+              for (const w of arr(q.summaryTypeDataList)) { if (/heart/i.test(w.summaryType || '')) put(o, 'puls', rd(w.avgValue)); if (/stress/i.test(w.summaryType || '')) put(o, 'stress', rd(w.avgValue)); if (/resp/i.test(w.summaryType || '')) put(o, 'atem', r1(w.avgValue)); } list.push(o); }
+            g.wellAkt = list.sort((a, b) => a.tag < b.tag ? -1 : 1).slice(-30); } break;
+          case 'spo2_tag': if (isD(x.calendarDate)) { const o = day(x.calendarDate); put(o, 'spo2Tief', x.lowestSpO2 > 50 ? rd(x.lowestSpO2) : null); put(o, 'spo2Tag', x.averageSpO2 > 50 ? rd(x.averageSpO2) : null); put(o, 'spo2Schlaf', x.avgSleepSpO2 > 50 ? rd(x.avgSleepSpO2) : null); put(o, 'spo2W', x.lastSevenDaysAvgSpO2 > 50 ? rd(x.lastSevenDaysAvgSpO2) : null); } break;
+          case 'essen': { const c = x.dailyNutritionContent, z = x.dailyNutritionGoals, k = isD(x.mealDate) ? x.mealDate : t.von; if (c && c.calories > 0 && isD(k)) { const o = day(k); put(o, 'essKcal', rd(c.calories)); put(o, 'essKh', rd(c.carbs)); put(o, 'essEiw', rd(c.protein)); put(o, 'essFett', rd(c.fat)); put(o, 'essZiel', z && (z.adjustedCalories || z.calories) ? rd(z.adjustedCalories || z.calories) : null); } } break;
           case 'aktivitaeten': for (const q of arr(x)) {
             const st = typeof q.startTimeLocal === 'string' ? q.startTimeLocal.slice(0, 16).replace('T', ' ') : null; if (!st || !isD(st.slice(0, 10))) continue;
             const o = {}; put(o, 'id', q.activityId); put(o, 'name', q.activityName); put(o, 'typ', q.activityType && q.activityType.typeKey); put(o, 'dauer', rd(q.duration)); put(o, 'dist', rd(q.distance));
@@ -134,6 +144,17 @@
     const t = (await r.text()).trim(); if (t.split('.').length < 3) throw new Error('Garmin hat kein gültiges Zugriffstoken geliefert.');
     T.LS.set('garminTok', { t, exp: jwtExp(t) || Date.now() / 1000 + 23 * 3600 }); return t;
   }
+  /* Einzelabfrage über die Weiterleitung, für die Detaildaten der Einheiten. Liefert null, wenn nichts da ist. */
+  async function api(pfad, binaer) {
+    if (!directOn()) return null;
+    let tok = await gtoken(false), r = await fetch(relay() + pfad, { headers: { Authorization: 'Bearer ' + tok }, cache: 'no-store' });
+    if (r.status === 401) { tok = await gtoken(true); r = await fetch(relay() + pfad, { headers: { Authorization: 'Bearer ' + tok }, cache: 'no-store' }); }
+    if (r.status === 403) { const e = new Error('Die Weiterleitung lässt diese Abfrage noch nicht zu.'); e.alt = true; throw e; }
+    if (r.status === 204 || r.status === 404) return null;
+    if (!r.ok) throw new Error('Garmin antwortet mit HTTP ' + r.status + '.');
+    if (binaer) return r.arrayBuffer();
+    const tx = await r.text(); return tx.trim() ? JSON.parse(tx) : null;
+  }
   let dbusy = null;
   function direct(tage = 35, onStep) {
     if (dbusy) return dbusy;
@@ -142,16 +163,20 @@
       try {
         tage = Math.max(3, Math.min(365, tage));
         let tok = await gtoken(false), stop = false; const fehler = [], t = today(), von = addDays(t, -(tage - 1)), jobs = [];
-        const job = (name, a, b, pfad) => jobs.push({ name, von: a, bis: b, pfad });
+        const job = (name, a, b, pfad, opt) => jobs.push({ name, von: a, bis: b, pfad, opt: !!opt }); let alt = false;
         for (let e = t; e >= von;) { let st = addDays(e, -27); if (st < von) st = von;
           job('hrv', st, e, `/hrv-service/hrv/daily/${st}/${e}`); job('schlaf', st, e, `/sleep-service/sleep/dailySleepSummariesByDate?startDate=${st}&endDate=${e}`);
           job('batterie', st, e, `/wellness-service/wellness/bodyBattery/reports/daily?startDate=${st}&endDate=${e}&chunks=12`);
-          job('stress', st, e, `/usersummary-service/stats/stress/daily/${st}/${e}`); job('schritte', st, e, `/usersummary-service/stats/steps/daily/${st}/${e}`); e = addDays(st, -1); }
+          job('stress', st, e, `/usersummary-service/stats/stress/daily/${st}/${e}`); job('schritte', st, e, `/usersummary-service/stats/steps/daily/${st}/${e}`); job('trinken', st, e, `/usersummary-service/stats/hydration/daily/${st}/${e}`, true); e = addDays(st, -1); }
         job('tage', von, t, `/usersummary-service/v2/dailysummaries?startDate=${von}&endDate=${t}`); job('vo2max', von, t, `/metrics-service/metrics/maxmet/daily/${von}/${t}`);
         const gv = tage > 364 ? addDays(t, -363) : von; job('gewicht', gv, t, `/weight-service/weight/all/${gv}/${t}`);
         job('aktivitaeten', von, t, `/activitylist-service/activities/search/activities?start=0&limit=200&startDate=${von}&endDate=${t}`);
         job('zonen', '', '', '/biometric-service/heartRateZones/v2'); job('profil', '', '', '/userprofile-service/userprofile/settings'); job('fitnessalter', t, t, `/fitnessage-service/fitnessage/v2/${t}`);
         for (let i = 0; i < 3; i++) { const d = addDays(t, -i); job('hrv_tag', d, d, `/hrv-service/hrv/${d}`); job('schlaf_tag', d, d, `/sleep-service/sleep/dailySleep?date=${d}`); job('puls_tag', d, d, `/wellness-service/wellness/dailyHeartRate?date=${d}`); }
+        /* Zusatzabfragen: fehlen sie oder lässt die Weiterleitung sie noch nicht zu, gilt der Abruf trotzdem als vollständig */
+        const v28 = addDays(t, -27) > von ? addDays(t, -27) : von;
+        job('gewichtsziel', von, t, `/goal-service/goal/user/effective/weightgoal/${von}/${t}`, true); job('aktiv_alltag', v28, t, `/wellnessactivity-service/activity/summary/range/${v28}/${t}`, true);
+        for (let i = 0; i < 3; i++) { const d = addDays(t, -i); job('spo2_tag', d, d, `/wellness-service/wellness/daily/spo2acclimation/${d}`, true); if (i < 2) job('essen', d, d, `/nutrition-service/food/logs/${d}`, true); }
         let done = 0, renew = null;
         const one = async (j, again) => {
           if (stop) { j.daten = null; return; }
@@ -159,6 +184,7 @@
           if (r.status === 401 && !again) { renew = renew || gtoken(true); tok = await renew; return one(j, true); }
           if (r.status === 429) { stop = true; fehler.push(j.name + ': zu viele Anfragen (HTTP 429)'); j.daten = null; return; }
           if (r.status === 204 || r.status === 404) { j.daten = null; return; }
+          if (j.opt && !r.ok) { if (r.status === 403 && /^\/(goal|nutrition|wellnessactivity)-service\//.test(j.pfad)) alt = true; j.daten = null; return; }
           if (!r.ok) { fehler.push(j.name + ': HTTP ' + r.status); j.daten = null; return; }
           try { const tx = await r.text(); j.daten = tx.trim() ? JSON.parse(tx) : null; } catch { fehler.push(j.name + ': Antwort nicht lesbar'); j.daten = null; }
         };
@@ -166,7 +192,7 @@
         await Promise.all([0, 1, 2].map(worker));
         if (!jobs.some(j => j.daten != null)) throw new Error(fehler[0] ? 'Kein Abruf möglich (' + fehler[0] + ').' : 'Garmin hat keine Daten geliefert.');
         ingest({ typ: 'trainingsportal-garmin', version: 1, stand: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), von, bis: t, vollstaendig: !fehler.length, fehler, teile: jobs.map(j => ({ name: j.name, von: j.von, bis: j.bis, daten: j.daten })) });
-        T.changed(); state = ''; T.LS.set('garminDir', Date.now());
+        T.data.garmin.relayAlt = alt || undefined; T.changed(); state = ''; T.LS.set('garminDir', Date.now());
         if (/^#(erholung|heute)?$/.test(location.hash || '#')) T.render();
         return true;
       } catch (e) { console.error(e); state = e.message; T.LS.set('garminDir', Date.now() - 105 * 60000); return false; }
@@ -264,7 +290,7 @@
     const msg = h('p', { class: 'small muted', style: 'margin:8px 0 0' }, directOn() ? 'Eingerichtet. Das Portal holt die Werte beim Öffnen selbst, höchstens alle zwei Stunden.' : 'Noch nicht eingerichtet.');
     const run = async tage => { msg.textContent = 'Abruf läuft …'; const ok = await direct(tage, (a, b) => { msg.textContent = 'Abruf läuft, ' + a + ' von ' + b + ' Abfragen …'; }); if (!ok) msg.textContent = 'Abruf fehlgeschlagen: ' + (state || 'unbekannter Fehler'); };
     return h('section', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Abruf ohne PC (Handy und PC)'),
-      h('p', null, 'Garmin lässt den Abruf aus dem Browser nicht zu. Eine eigene Weiterleitung bei Cloudflare (kostenlos) reicht die Anfragen durch. Sie speichert nichts, der Schlüssel liegt nur auf diesem Gerät. Die Schritte stehen im Speicherordner unter garmin, Datei WEITERLEITUNG.txt.'),
+      h('p', null, 'Garmin lässt den Abruf aus dem Browser nicht zu. Eine eigene Weiterleitung bei Cloudflare (kostenlos) reicht die Anfragen durch. Sie speichert nichts, der Schlüssel liegt nur auf diesem Gerät. Die Schritte stehen in der Datei WEITERLEITUNG.txt. '), h('p', { class: 'small' }, h('a', { href: 'https://github.com/reistalex0-cpu/sprint-ol-training/blob/main/garmin/weiterleitung-worker.js', target: '_blank', rel: 'noopener' }, 'Aktueller Code der Weiterleitung'), ' · ', h('a', { href: 'https://github.com/reistalex0-cpu/sprint-ol-training/blob/main/garmin/WEITERLEITUNG.txt', target: '_blank', rel: 'noopener' }, 'Anleitung')),
       h('label', null, 'Adresse der Weiterleitung'), url, h('label', { style: 'margin-top:8px' }, 'Garmin-Schlüssel (Persönlicher API-Schlüssel)'), key,
       h('div', { class: 'row', style: 'margin-top:10px;flex-wrap:wrap' },
         h('button', { onclick: async () => { const u = url.value.trim().replace(/\/+$/, ''); if (!RELAY_RE.test(u)) { msg.textContent = 'Die Adresse muss mit https:// beginnen und auf .workers.dev enden.'; return; } if (!key.value.trim() && !gkey()) { msg.textContent = 'Bitte den Garmin-Schlüssel eintragen.'; return; }
@@ -315,9 +341,17 @@
     const bbBox = anyOf('bbMax') ? box('Body Battery', 'Tiefster und höchster Stand pro Tag (0 bis 100).', rangeBars(ks, k => val(k, 'bbMin'), k => val(k, 'bbMax'), '#42a5f5'), axis(ks)) : null;
     const stressBox = anyOf('stress') ? box('Stress', 'Tagesmittel laut Garmin (0 bis 100) und Minuten mit hohem Stress.', lineChart(x, [{ y: col('stress'), color: '#ffb74d', label: 'Stress', w: 2 }, { y: col('stressHoch'), color: '#ef5350', label: 'hoch (min)', w: 1.2 }], { xticks: xt, xfmt, h: 140, min: 0, label: 'Verlauf Stress' })) : null;
     const vo2Box = col('vo2').filter(v => v != null).length > 1 ? box('VO2max', 'Schätzung der Uhr aus den Läufen.', lineChart(x, [{ y: fill(col('vo2')), color: '#ead9bf', label: 'VO2max', w: 2, fmt: v => num(v, 1) }], { xticks: xt, xfmt, h: 130, label: 'Verlauf VO2max' })) : null;
-    const gewBox = col('gewicht').filter(v => v != null).length > 1 ? box('Gewicht', null, lineChart(x, [{ y: fill(col('gewicht')), color: '#c9a48d', label: 'kg', w: 2, fmt: v => num(v, 1) }], { xticks: xt, xfmt, h: 120, label: 'Verlauf Gewicht' })) : null;
-    const actBox = anyOf('schritte') || anyOf('intMin') ? box('Alltag', 'Mittel 7 Tage: ' + [d7('schritte') != null ? Math.round(d7('schritte')).toLocaleString('de-CH') + ' Schritte' : '', d7('kcalAktiv') != null ? Math.round(d7('kcalAktiv')) + ' kcal aktiv' : '', d7('atem') != null ? 'Atemfrequenz ' + num(d7('atem'), 1) : '', d7('spo2') != null ? 'SpO2 ' + Math.round(d7('spo2')) + ' %' : ''].filter(Boolean).join(', ') + '.',
+    const gz = g.gewichtsziel, gzT = gz ? 'Ziel in Garmin: ' + (gz.kg ? num(gz.kg, 1) + ' kg' : '') + (gz.von && gz.bis ? ' (Bereich ' + num(gz.von, 1) + ' bis ' + num(gz.bis, 1) + ' kg)' : '') + '.' : null;
+    const gewBox = col('gewicht').filter(v => v != null).length > 1 ? box('Gewicht', gzT, lineChart(x, [{ y: fill(col('gewicht')), color: '#c9a48d', label: 'kg', w: 2, fmt: v => num(v, 1) }], { xticks: xt, xfmt, h: 120, label: 'Verlauf Gewicht' })) : null;
+    const actBox = anyOf('schritte') || anyOf('intMin') ? box('Alltag', 'Mittel 7 Tage: ' + [d7('schritte') != null ? Math.round(d7('schritte')).toLocaleString('de-CH') + ' Schritte' : '', d7('kcalAktiv') != null ? Math.round(d7('kcalAktiv')) + ' kcal aktiv' : '', d7('atem') != null ? 'Atemfrequenz ' + num(d7('atem'), 1) : '', d7('spo2') != null ? 'SpO2 ' + Math.round(d7('spo2')) + ' %' : '', o.spo2Tief != null ? 'tiefster SpO2 ' + o.spo2Tief + ' %' : ''].filter(Boolean).join(', ') + '.',
       lineChart(x, [{ y: col('schritte'), color: '#81c784', label: 'Schritte', w: 1.8 }], { xticks: xt, xfmt, h: 120, min: 0, label: 'Verlauf Schritte' })) : null;
+
+    const foodBox = anyOf('trink') || anyOf('essKcal') ? box('Trinken und Ernährung', 'Nur Tage mit Einträgen in Garmin Connect.' + (d7('trink') != null ? ' Mittel 7 Tage: ' + num(d7('trink') / 1000, 1) + ' l.' : ''),
+      anyOf('trink') ? lineChart(x, [{ y: col('trink').map(v => v == null ? null : v / 1000), color: '#4fc3f7', label: 'Trinkmenge l', w: 2, fmt: v => num(v, 1) }, { y: col('trinkZiel').map(v => v == null ? null : v / 1000), color: 'rgb(255 255 255/.3)', label: 'Ziel l', w: 1, fmt: v => num(v, 1) }], { xticks: xt, xfmt, h: 120, min: 0, label: 'Verlauf Trinkmenge' }) : null,
+      o.essKcal != null ? h('div', { class: 'kpis', style: 'margin-top:8px' }, kpi(o.essKcal + ' kcal', 'Gegessen' + (o.essZiel ? ', Ziel ' + o.essZiel : '')), kpi(o.essKh != null ? o.essKh + ' g' : '', 'Kohlenhydrate'), kpi(o.essEiw != null ? o.essEiw + ' g' : '', 'Eiweiss'), kpi(o.essFett != null ? o.essFett + ' g' : '', 'Fett')) : null) : null;
+    const WA = (g.wellAkt || []).slice(-8).reverse(), waBox = WA.length ? box('Weitere Aufzeichnungen', 'Von der Uhr erfasste Alltagsaktivitäten der letzten vier Wochen.',
+      h('ul', { style: 'margin:0;padding-left:18px' }, WA.map(q => h('li', null, [fmtDs(q.tag), q.name || q.typ || 'Aufzeichnung', q.min ? q.min + ' min' : '', q.puls ? 'Ø Puls ' + q.puls : '', q.stress != null ? 'Stress ' + q.stress : '', q.atem ? 'Atemfrequenz ' + num(q.atem, 1) : ''].filter(Boolean).join(' · '))))) : null;
+    const altBox = g.relayAlt ? h('div', { class: 'card', style: 'margin-bottom:12px' }, h('p', { style: 'margin:0' }, 'Die Weiterleitung bei Cloudflare ist auf einem älteren Stand. Für Detaildaten der Einheiten, Gewichtsziel und Ernährung den Code dort einmal durch die aktuelle Datei weiterleitung-worker.js ersetzen (Anleitung unter «Einrichtung und Abruf»).')) : null;
 
     /* Verlauf innerhalb des letzten Tages mit Werten */
     const dk = Object.keys(g.detail || {}).sort().reverse(), dKey = dk.find(k => g.detail[k].hf || g.detail[k].bb), nKey = dk.find(k => g.detail[k].hrv), D = dKey ? g.detail[dKey] : null;
@@ -331,15 +365,15 @@
     const zoneBox = zo ? box('Pulszonen in Garmin', 'Zum Abgleich mit den Werten im Portal' + (w.schwellePuls ? ' (Schwellenpuls ' + w.schwellePuls + (w.hfMax ? ', HFmax ' + w.hfMax : '') + ')' : '') + '. Weichen Schwelle oder Maximum ab, zeigen Uhr und Portal verschiedene Zonen.',
       h('div', { class: 'kpis' }, zo.z.map((v, i) => kpi(v != null ? v + (zo.z[i + 1] != null ? ' bis ' + (zo.z[i + 1] - 1) : ' bis ' + (zo.max || '')) : '', 'Zone ' + (i + 1))), kpi(zo.schwelle ?? '', 'Schwellenpuls'), kpi(zo.max ?? '', 'HFmax'), kpi(zo.ruhe ?? '', 'Ruhepuls'))) : null;
     const hint = (g.hinweise || []).length ? h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Hinweise aus dem letzten Abruf: ' + g.hinweise.join('; ')) : null;
-    const old = g.stand && Date.now() - Date.parse(g.stand) > 36 * 3600e3 ? h('div', { class: 'card', style: 'margin-bottom:12px' }, h('p', { style: 'margin:0' }, 'Die Garmin-Daten sind älter als 36 Stunden. Am PC im Ordner «garmin» die Datei Garmin-Abruf.cmd starten oder den automatischen Abruf einrichten.')) : null;
+    const old = g.stand && Date.now() - Date.parse(g.stand) > 36 * 3600e3 ? h('div', { class: 'card', style: 'margin-bottom:12px' }, h('p', { style: 'margin:0' }, directOn() ? 'Die Garmin-Daten sind älter als 36 Stunden. «Jetzt abrufen» holt den aktuellen Stand, sofern die Uhr mit Garmin Connect synchronisiert hat.' : 'Die Garmin-Daten sind älter als 36 Stunden. Unter «Einrichtung und Abruf» den Abruf ohne PC einrichten oder am PC Garmin-Abruf.cmd starten.')) : null;
 
-    rc(el, head, h('p', { style: 'margin:6px 0 0' }, info), old, top, verdict, h('div', { class: 'grid', style: 'align-items:start' }, hrvBox, rhrBox), sleepBox, h('div', { class: 'grid', style: 'align-items:start' }, bbBox, stressBox), dayBox, nightBox, h('div', { class: 'grid', style: 'align-items:start' }, vo2Box, gewBox), actBox, zoneBox, hint,
+    rc(el, head, h('p', { style: 'margin:6px 0 0' }, info), old, altBox, top, verdict, h('div', { class: 'grid', style: 'align-items:start' }, hrvBox, rhrBox), sleepBox, h('div', { class: 'grid', style: 'align-items:start' }, bbBox, stressBox), dayBox, nightBox, h('div', { class: 'grid', style: 'align-items:start' }, vo2Box, gewBox), actBox, foodBox, waBox, zoneBox, hint,
       h('details', { style: 'margin-top:16px' }, h('summary', null, 'Einrichtung und Abruf'), setup()),
       h('p', { class: 'muted small', style: 'margin-top:12px' }, 'Quelle: Garmin Connect Personal API, eigene Daten, nur lesend.'));
   };
   /* Lücken für seltene Messwerte (VO2max, Gewicht) mit dem letzten Wert füllen, damit eine Linie entsteht */
   function fill(a) { let last = null; return a.map(v => (v != null ? (last = v) : last)); }
 
-  T.garmin = { ingest, sync, direct, directOn, has, status, summary, forActivity, activityText, activityCard, tile, get state() { return state; } };
+  T.garmin = { ingest, sync, direct, directOn, api, has, status, summary, forActivity, activityText, activityCard, tile, get state() { return state; } };
   dispatchEvent(new Event('ta-garmin-ready'));
 })();

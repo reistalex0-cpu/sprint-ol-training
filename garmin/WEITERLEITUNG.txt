@@ -33,6 +33,13 @@ Garmin-Schlüssel
   (Garmin-Abruf.cmd -NeuerSchluessel), falls Sie es weiter nutzen.
 - Den Schlüssel nie in einen Chat oder ein Dokument einfügen.
 
+Code aktualisieren (bei neuen Portal-Versionen, wenn das Portal darauf hinweist)
+- Bei Cloudflare unter «Workers & Pages» den Worker öffnen, «Edit code».
+- Alles löschen, den aktuellen Inhalt von weiterleitung-worker.js einfügen, «Deploy».
+- Adresse und Schlüssel im Portal bleiben gleich.
+- Stand 27.12.2026: zusätzlich Detaildaten und Originaldatei der Einheiten, Gewichtsziel,
+  Ernährung und Alltagsaufzeichnungen.
+
 Hinweise
 - Die Bezeichnungen bei Cloudflare können leicht abweichen (Stand Dezember 2026).
 - Das Abrufprogramm am PC kann parallel weiterlaufen, nötig ist es nicht mehr.

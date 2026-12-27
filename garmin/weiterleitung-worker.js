@@ -9,7 +9,7 @@
 const ZIEL = 'https://personal.connectapi.garmin.com';
 const PORTAL = ['https://reistalex0-cpu.github.io'];
 const ANMELDUNG = '/personalapitoken-service/personal-api/personal-api-key/token';
-const DATEN = /^\/(hrv-service|sleep-service|wellness-service|usersummary-service|metrics-service|weight-service|activitylist-service|biometric-service|userprofile-service|fitnessage-service)\/[A-Za-z0-9/_.-]*$/;
+const DATEN = /^\/(activity-service|download-service|goal-service|nutrition-service|wellnessactivity-service|hrv-service|sleep-service|wellness-service|usersummary-service|metrics-service|weight-service|activitylist-service|biometric-service|userprofile-service|fitnessage-service)\/[A-Za-z0-9/_.-]*$/;
 
 export default {
   async fetch(request) {
