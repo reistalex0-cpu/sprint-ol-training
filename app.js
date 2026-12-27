@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.20.0';
+const VERSION = '2.21.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -14,7 +14,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
 const VKEYS = ['icuKey', 'claudeKey', 'gtoken', 'data', 'chat', 'review', 'thumbs', 'solvName', 'icuAthlete', 'base', 'garminKey', 'garminTok'];
 const b64 = { enc: u => { const b = new Uint8Array(u); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(t); }, dec: t => Uint8Array.from(atob(t), c => c.charCodeAt(0)) };
 const vault = {
-  ITER: 2000000, IDLE: 15 * 60000,
+  ITER: 2000000, IDLE: 10 * 60000,
   meta() { try { return JSON.parse(localStorage.getItem('ta.vault')); } catch { return null; } },
   get on() { return !!localStorage.getItem('ta.vault'); },
   get open() { return this.on && sessionStorage.getItem('ta.vk') != null; },
@@ -73,7 +73,7 @@ const vault = {
   async lock() { try { await this.persist(); } catch (e) { console.error(e); } this.clearSession(); location.reload(); },
   reset() { localStorage.removeItem('ta.vault'); this.bio.off(); this.clearSession(); location.reload(); }
 };
-/* Nach 15 Minuten im Hintergrund oder ohne Nutzung wird beim nächsten Öffnen wieder das Passwort verlangt. */
+/* Nach 10 Minuten im Hintergrund oder ohne Nutzung wird beim nächsten Öffnen wieder das Passwort verlangt. */
 if (vault.open && Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.clearSession();
 const LS = {
   get(k, d) { try { const sec = vault.on && VKEYS.includes(k); if (sec && !vault.open) return d; const v = sec ? sessionStorage.getItem('ta.s.' + k) : localStorage.getItem('ta.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -1106,7 +1106,7 @@ views.einstellungen = el => {
         vault.bio.on ? h('button', { class: 'ghost', onclick: () => { vault.bio.off(); toast('Biometrische Entsperrung entfernt'); render(); } }, 'Biometrie entfernen')
           : ok ? h('button', { id: 'bio_on', onclick: async () => { try { await vault.bio.enroll(); toast('Biometrische Entsperrung eingerichtet', 4000); render(); } catch (e) { console.warn(e); toast(e.name === 'NotAllowedError' ? 'Abgebrochen.' : e.message, 7000); } } }, 'Fingerabdruck oder Gesicht einrichten') : null));
       return h('section', { class: 'card', style: 'margin-top:16px' }, h('h2', { style: 'margin-top:0' }, 'App-Sperre'),
-        h('p', { class: 'muted small' }, (vault.on ? 'Eingeschaltet. ' : 'Ausgeschaltet. Mit der Sperre liegen ') + (vault.on ? 'Die Schlüssel für Claude und intervals.icu, die Google-Anmeldung, die lokale Kopie Ihrer Daten und der Chat-Verlauf liegen auf diesem Gerät verschlüsselt (AES-256).' : 'die Schlüssel für Claude und intervals.icu, die lokale Kopie Ihrer Daten und der Chat-Verlauf auf diesem Gerät verschlüsselt (AES-256).') + ' Entsperrt wird beim Öffnen und nach 15 Minuten ohne Nutzung, mit PIN oder mit Fingerabdruck oder Gesicht. Die PIN wird nirgends gespeichert und lässt sich nicht wiederherstellen.'),
+        h('p', { class: 'muted small' }, (vault.on ? 'Eingeschaltet. ' : 'Ausgeschaltet. Mit der Sperre liegen ') + (vault.on ? 'Die Schlüssel für Claude und intervals.icu, die Google-Anmeldung, die lokale Kopie Ihrer Daten und der Chat-Verlauf liegen auf diesem Gerät verschlüsselt (AES-256).' : 'die Schlüssel für Claude und intervals.icu, die lokale Kopie Ihrer Daten und der Chat-Verlauf auf diesem Gerät verschlüsselt (AES-256).') + ' Entsperrt wird beim Öffnen und nach 10 Minuten ohne Nutzung, mit PIN oder mit Fingerabdruck oder Gesicht. Die PIN wird nirgends gespeichert und lässt sich nicht wiederherstellen.'),
         h('div', { class: 'grid2' }, h('label', null, vault.on ? 'Neue PIN' : 'PIN', p1), h('label', null, 'PIN wiederholen', p2)),
         h('p', { class: 'muted small', style: 'margin:6px 0 0' }, 'Je länger die PIN, desto besser der Schutz. Empfohlen sind 8 Ziffern oder mehr. Buchstaben sind ebenfalls erlaubt.'),
         h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: setPw }, vault.on ? 'PIN ändern' : 'Sperre einschalten'),
@@ -1177,7 +1177,8 @@ function lockScreen() {
   document.querySelector('.app').hidden = true; $('#tabs').hidden = true;
   const pw = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'current-password', 'aria-label': 'PIN', placeholder: 'PIN', style: 'font-size:20px;letter-spacing:.15em;text-align:center' });
   const bioGo = async () => { err.textContent = 'Bitte am Gerät bestätigen …'; try { await vault.bio.unlock(); location.reload(); } catch (e) { console.warn(e); err.textContent = e.name === 'NotAllowedError' ? 'Abgebrochen. Bitte erneut versuchen oder die PIN eingeben.' : 'Biometrische Entsperrung nicht möglich. Bitte die PIN eingeben.'; } };
-  const bioBtn = vault.bio.on ? h('button', { type: 'button', style: 'width:100%;min-height:48px;margin-bottom:14px', onclick: bioGo }, 'Mit Fingerabdruck oder Gesicht entsperren') : null;
+  let bioBusy = false; const bioAuto = async () => { if (bioBusy || document.visibilityState !== 'visible') return; bioBusy = true; try { await bioGo(); } finally { bioBusy = false; } };
+  const bioBtn = vault.bio.on ? h('button', { type: 'button', style: 'width:100%;min-height:48px;margin-bottom:14px', onclick: () => bioAuto() }, 'Mit Fingerabdruck oder Gesicht entsperren') : null;
   const err = h('p', { class: 'small', style: 'color:var(--bad);min-height:1.4em;margin:8px 0 0' });
   const btn = h('button', { type: 'submit', class: vault.bio.on ? 'ghost' : null, style: 'width:100%;margin-top:10px;min-height:44px' }, 'Mit PIN entsperren');
   const box = h('div', { class: 'lockscreen' }, h('form', { class: 'card', onsubmit: async e => {
@@ -1186,6 +1187,10 @@ function lockScreen() {
   } }, h('h1', { style: 'margin-top:0' }, 'Trainingsportal'), h('p', { class: 'muted' }, 'Die App ist gesperrt. Schlüssel und Daten auf diesem Gerät sind verschlüsselt.'), bioBtn, pw, btn, err,
     h('p', { class: 'small muted', style: 'margin-top:16px' }, 'PIN vergessen? ', h('button', { type: 'button', class: 'ghost mini', onclick: async () => { if (await ask('Sperre zurücksetzen?', 'Die verschlüsselten Schlüssel (Claude, intervals.icu) und die lokale Kopie der Daten auf diesem Gerät werden gelöscht. Ihre Daten im Speicherordner auf Google Drive bleiben erhalten. Sie müssen die Schlüssel danach neu eintragen.', 'Zurücksetzen', 'Abbrechen')) vault.reset(); } }, 'Sperre zurücksetzen'))));
   document.body.append(box); if (bioBtn) bioBtn.focus(); else pw.focus();
+  /* Biometrische Abfrage direkt beim Öffnen und bei jeder Rückkehr zur gesperrten App, ohne zusätzlichen Tipp */
+  if (bioBtn) {
+    bioAuto(); document.addEventListener('visibilitychange', bioAuto);
+  }
 }
 addEventListener('DOMContentLoaded', async () => {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1194,7 +1199,7 @@ addEventListener('DOMContentLoaded', async () => {
     const seen = () => sessionStorage.setItem('ta.vseen', Date.now());
     seen(); addEventListener('pointerdown', seen, true); addEventListener('keydown', seen, true);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') vault.persist().catch(() => {}); else if (Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.lock(); else seen(); });
-    setInterval(() => { if (Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.lock(); }, 60000);
+    setInterval(() => { if (Date.now() - Number(sessionStorage.getItem('ta.vseen') || 0) > vault.IDLE) vault.lock(); }, 15000);
     /* Anderes Fenster hat den Tresor geändert: Stand übernehmen */
     addEventListener('storage', async e => { if (e.key !== 'ta.vault' || Date.now() - (vault.own || 0) < 3000) return; if (!e.newValue) { vault.clearSession(); location.reload(); return; } try { vault.fill(await vault.decrypt(await vault.sessKey())); if (!dirty) location.reload(); } catch { vault.clearSession(); location.reload(); } });
   }
