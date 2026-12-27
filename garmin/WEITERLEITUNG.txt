@@ -1,0 +1,40 @@
+Trainingsportal: Garmin-Abruf ohne PC (Handy und PC)
+====================================================
+
+Warum
+Garmin lässt den Abruf aus dem Browser nicht zu. Eine eigene Weiterleitung bei Cloudflare
+reicht die Anfragen des Portals an Garmin weiter. Danach holt das Portal die Werte beim
+Öffnen selbst, auch am Handy. Kosten: keine (Gratis-Stufe, 100'000 Anfragen pro Tag,
+ein Abruf braucht rund 26).
+
+Was die Weiterleitung tut
+- Nur lesen, nur zu personal.connectapi.garmin.com, nur vom Trainingsportal aus.
+- Sie speichert und protokolliert nichts. Der Garmin-Schlüssel steht nicht darin.
+- Der Schlüssel liegt im Portal auf Ihrem Gerät (mit App-Sperre verschlüsselt) und geht
+  bei der Anmeldung verschlüsselt (https) über Ihre Weiterleitung an Garmin.
+
+Einmalig einrichten (am PC am einfachsten, rund 10 Minuten)
+1. Auf https://dash.cloudflare.com/sign-up ein Konto anlegen (E-Mail und Passwort),
+   E-Mail bestätigen. Keine Zahlungsangaben nötig.
+2. Im Menü «Workers & Pages» öffnen, «Create application» (Anwendung erstellen) wählen.
+3. Die Vorlage «Hello World» wählen. Als Namen z. B. garmin eingeben, «Deploy».
+   Beim ersten Mal fragt Cloudflare nach einem Namen für Ihre Adresse (….workers.dev).
+4. «Edit code» (Code bearbeiten) wählen. Den ganzen Inhalt löschen und den Inhalt der
+   Datei weiterleitung-worker.js (dieser Ordner) einfügen. «Deploy».
+5. Die Adresse kopieren, sie lautet https://garmin.IHR-NAME.workers.dev
+6. Im Portal: Mehr, Erholung, «Einrichtung und Abruf», Abschnitt «Abruf ohne PC».
+   Adresse einfügen, Garmin-Schlüssel einfügen, «Speichern und abrufen».
+   Am Handy dasselbe einmal wiederholen (Adresse und Schlüssel).
+
+Garmin-Schlüssel
+- Der Schlüssel wird in Garmin Connect nur einmal angezeigt. Ist er nicht mehr zur Hand:
+  https://connect.garmin.com/app/settings/personalApiToken, neuen Schlüssel erstellen.
+  Der neue Schlüssel gilt dann auch für das Abrufprogramm am PC
+  (Garmin-Abruf.cmd -NeuerSchluessel), falls Sie es weiter nutzen.
+- Den Schlüssel nie in einen Chat oder ein Dokument einfügen.
+
+Hinweise
+- Die Bezeichnungen bei Cloudflare können leicht abweichen (Stand Dezember 2026).
+- Das Abrufprogramm am PC kann parallel weiterlaufen, nötig ist es nicht mehr.
+  Abschalten: Garmin-automatisch-entfernen.cmd.
+- Weiterleitung löschen: bei Cloudflare unter «Workers & Pages» den Worker entfernen.

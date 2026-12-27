@@ -107,7 +107,7 @@
         const f = await T.store.getFile(SUB, ROH); T.LS.set('garminChk', Date.now());
         if (!f) { state = 'Noch keine Garmin-Daten im Speicherordner (Datei garmin/' + ROH + ' fehlt).'; return false; }
         const raw = JSON.parse(await f.text());
-        if (!force && T.data.garmin && T.data.garmin.stand === raw.stand) { state = ''; return false; }
+        if (T.data.garmin && T.data.garmin.stand && String(raw.stand || '') <= T.data.garmin.stand) { state = ''; return false; }
         ingest(raw); T.changed(); state = '';
         if (/^#(erholung|heute)?$/.test(location.hash || '#')) T.render();
         return true;
@@ -116,8 +116,69 @@
     })();
     return busy;
   }
-  addEventListener('ta-store-ready', () => setTimeout(() => sync(true), 3500));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(false); });
+
+  /* ---------- Direktabruf über die eigene Weiterleitung (ohne PC) ----------
+     Garmin lässt Abrufe aus dem Browser nicht zu. Eine eigene Weiterleitung (Cloudflare Worker, Programm in
+     garmin/weiterleitung-worker.js) reicht die Anfragen durch. Schlüssel und Adresse liegen nur auf diesem Gerät. */
+  const TOKEN = '/personalapitoken-service/personal-api/personal-api-key/token', RELAY_RE = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/;
+  const relay = () => String(T.LS.get('garminRelay', '') || '').replace(/\/+$/, ''), gkey = () => T.LS.get('garminKey', '') || '';
+  const directOn = () => RELAY_RE.test(relay()) && !!gkey();
+  const jwtExp = t => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp || 0; } catch { return 0; } };
+  async function gtoken(fresh) {
+    const c = T.LS.get('garminTok', null);
+    if (!fresh && c && c.t && c.exp - Date.now() / 1000 > 3600) return c.t;
+    let r; try { r = await fetch(relay() + TOKEN, { method: 'POST', headers: { Authorization: 'ApiKey ' + gkey() }, cache: 'no-store' }); } catch { throw new Error('Weiterleitung nicht erreichbar. Adresse und Internetverbindung prüfen.'); }
+    if (r.status === 401 || r.status === 403) throw new Error('Garmin lehnt den Schlüssel ab (HTTP ' + r.status + '). Abgelaufen oder gelöscht? Schlüssel neu erstellen und hier eintragen.');
+    if (r.status === 429) throw new Error('Garmin meldet zu viele Anfragen. Später erneut versuchen.');
+    if (!r.ok) throw new Error('Anmeldung bei Garmin fehlgeschlagen (HTTP ' + r.status + ').');
+    const t = (await r.text()).trim(); if (t.split('.').length < 3) throw new Error('Garmin hat kein gültiges Zugriffstoken geliefert.');
+    T.LS.set('garminTok', { t, exp: jwtExp(t) || Date.now() / 1000 + 23 * 3600 }); return t;
+  }
+  let dbusy = null;
+  function direct(tage = 35, onStep) {
+    if (dbusy) return dbusy;
+    if (!directOn()) return Promise.resolve(false);
+    dbusy = (async () => {
+      try {
+        tage = Math.max(3, Math.min(365, tage));
+        let tok = await gtoken(false), stop = false; const fehler = [], t = today(), von = addDays(t, -(tage - 1)), jobs = [];
+        const job = (name, a, b, pfad) => jobs.push({ name, von: a, bis: b, pfad });
+        for (let e = t; e >= von;) { let st = addDays(e, -27); if (st < von) st = von;
+          job('hrv', st, e, `/hrv-service/hrv/daily/${st}/${e}`); job('schlaf', st, e, `/sleep-service/sleep/dailySleepSummariesByDate?startDate=${st}&endDate=${e}`);
+          job('batterie', st, e, `/wellness-service/wellness/bodyBattery/reports/daily?startDate=${st}&endDate=${e}&chunks=12`);
+          job('stress', st, e, `/usersummary-service/stats/stress/daily/${st}/${e}`); job('schritte', st, e, `/usersummary-service/stats/steps/daily/${st}/${e}`); e = addDays(st, -1); }
+        job('tage', von, t, `/usersummary-service/v2/dailysummaries?startDate=${von}&endDate=${t}`); job('vo2max', von, t, `/metrics-service/metrics/maxmet/daily/${von}/${t}`);
+        const gv = tage > 364 ? addDays(t, -363) : von; job('gewicht', gv, t, `/weight-service/weight/all/${gv}/${t}`);
+        job('aktivitaeten', von, t, `/activitylist-service/activities/search/activities?start=0&limit=200&startDate=${von}&endDate=${t}`);
+        job('zonen', '', '', '/biometric-service/heartRateZones/v2'); job('profil', '', '', '/userprofile-service/userprofile/settings'); job('fitnessalter', t, t, `/fitnessage-service/fitnessage/v2/${t}`);
+        for (let i = 0; i < 3; i++) { const d = addDays(t, -i); job('hrv_tag', d, d, `/hrv-service/hrv/${d}`); job('schlaf_tag', d, d, `/sleep-service/sleep/dailySleep?date=${d}`); job('puls_tag', d, d, `/wellness-service/wellness/dailyHeartRate?date=${d}`); }
+        let done = 0, renew = null;
+        const one = async (j, again) => {
+          if (stop) { j.daten = null; return; }
+          let r; try { r = await fetch(relay() + j.pfad, { headers: { Authorization: 'Bearer ' + tok }, cache: 'no-store' }); } catch { stop = true; fehler.push(j.name + ': keine Verbindung'); j.daten = null; return; }
+          if (r.status === 401 && !again) { renew = renew || gtoken(true); tok = await renew; return one(j, true); }
+          if (r.status === 429) { stop = true; fehler.push(j.name + ': zu viele Anfragen (HTTP 429)'); j.daten = null; return; }
+          if (r.status === 204 || r.status === 404) { j.daten = null; return; }
+          if (!r.ok) { fehler.push(j.name + ': HTTP ' + r.status); j.daten = null; return; }
+          try { const tx = await r.text(); j.daten = tx.trim() ? JSON.parse(tx) : null; } catch { fehler.push(j.name + ': Antwort nicht lesbar'); j.daten = null; }
+        };
+        let next = 0; const worker = async () => { while (next < jobs.length) { const j = jobs[next++]; await one(j, false); done++; if (onStep) onStep(done, jobs.length); } };
+        await Promise.all([0, 1, 2].map(worker));
+        if (!jobs.some(j => j.daten != null)) throw new Error(fehler[0] ? 'Kein Abruf möglich (' + fehler[0] + ').' : 'Garmin hat keine Daten geliefert.');
+        ingest({ typ: 'trainingsportal-garmin', version: 1, stand: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), von, bis: t, vollstaendig: !fehler.length, fehler, teile: jobs.map(j => ({ name: j.name, von: j.von, bis: j.bis, daten: j.daten })) });
+        T.changed(); state = ''; T.LS.set('garminDir', Date.now());
+        if (/^#(erholung|heute)?$/.test(location.hash || '#')) T.render();
+        return true;
+      } catch (e) { console.error(e); state = e.message; T.LS.set('garminDir', Date.now() - 105 * 60000); return false; }
+      finally { dbusy = null; }
+    })();
+    return dbusy;
+  }
+  /* Selbständig: höchstens alle zwei Stunden, nach einem Fehler frühestens nach 15 Minuten */
+  function auto() { if (document.hidden || !directOn() || !navigator.onLine) return; if (Date.now() - (T.LS.get('garminDir', 0) || 0) < 120 * 60000) return; const g = T.data.garmin; if (g && g.stand && Date.now() - new Date(g.stand).getTime() < 120 * 60000) return; direct(35); }
+  addEventListener('ta-store-ready', () => setTimeout(async () => { await sync(true); auto(); }, 3500));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) Promise.resolve(sync(false)).then(auto); });
+  setTimeout(auto, 6000);
 
   /* ---------- Auswertung ---------- */
   const days = (n, to) => { const out = [], t = to || today(); for (let i = n - 1; i >= 0; i--) out.push(addDays(t, -i)); return out; };
@@ -198,16 +259,27 @@
   const axis = ks => h('div', { class: 'spread small muted', style: 'margin-top:4px' }, h('span', null, fmtDs(ks[0])), h('span', null, fmtDs(ks[ks.length - 1])));
   const box = (title, sub, ...k) => h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, title), sub ? h('p', { class: 'muted small' }, sub) : null, k);
 
+  function directCard() {
+    const url = h('input', { type: 'url', placeholder: 'https://garmin.ihr-name.workers.dev', value: relay(), autocomplete: 'off' }), key = h('input', { type: 'password', placeholder: gkey() ? 'gespeichert (leer lassen, um ihn zu behalten)' : 'Garmin-Schlüssel', autocomplete: 'off' });
+    const msg = h('p', { class: 'small muted', style: 'margin:8px 0 0' }, directOn() ? 'Eingerichtet. Das Portal holt die Werte beim Öffnen selbst, höchstens alle zwei Stunden.' : 'Noch nicht eingerichtet.');
+    const run = async tage => { msg.textContent = 'Abruf läuft …'; const ok = await direct(tage, (a, b) => { msg.textContent = 'Abruf läuft, ' + a + ' von ' + b + ' Abfragen …'; }); if (!ok) msg.textContent = 'Abruf fehlgeschlagen: ' + (state || 'unbekannter Fehler'); };
+    return h('section', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Abruf ohne PC (Handy und PC)'),
+      h('p', null, 'Garmin lässt den Abruf aus dem Browser nicht zu. Eine eigene Weiterleitung bei Cloudflare (kostenlos) reicht die Anfragen durch. Sie speichert nichts, der Schlüssel liegt nur auf diesem Gerät. Die Schritte stehen im Speicherordner unter garmin, Datei WEITERLEITUNG.txt.'),
+      h('label', null, 'Adresse der Weiterleitung'), url, h('label', { style: 'margin-top:8px' }, 'Garmin-Schlüssel (Persönlicher API-Schlüssel)'), key,
+      h('div', { class: 'row', style: 'margin-top:10px;flex-wrap:wrap' },
+        h('button', { onclick: async () => { const u = url.value.trim().replace(/\/+$/, ''); if (!RELAY_RE.test(u)) { msg.textContent = 'Die Adresse muss mit https:// beginnen und auf .workers.dev enden.'; return; } if (!key.value.trim() && !gkey()) { msg.textContent = 'Bitte den Garmin-Schlüssel eintragen.'; return; }
+          T.LS.set('garminRelay', u); if (key.value.trim()) { T.LS.set('garminKey', key.value.trim()); T.LS.del('garminTok'); key.value = ''; } await run(35); } }, 'Speichern und abrufen'),
+        directOn() ? h('button', { class: 'ghost', onclick: () => run(365) }, 'Ein Jahr nachladen') : null,
+        gkey() ? h('button', { class: 'ghost', onclick: () => { T.LS.del('garminKey'); T.LS.del('garminTok'); T.toast('Garmin-Schlüssel auf diesem Gerät entfernt'); T.render(); } }, 'Schlüssel entfernen') : null),
+      msg, h('p', { class: 'small muted' }, 'Den Schlüssel nur hier oder im Abrufprogramm am PC eintragen, nie in einen Chat oder ein Dokument. Pro Gerät einmal eintragen. Bei Verdacht in Garmin Connect löschen und neu erstellen.'));
+  }
   function setup() {
-    return h('section', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Garmin einrichten'),
-      h('p', null, 'Garmin erlaubt den Abruf nur von einem Programm aus, nicht direkt aus dem Browser. Darum holt ein kleines Programm auf Ihrem PC die Daten und legt sie in den Speicherordner. Der Garmin-Schlüssel bleibt auf dem PC.'),
+    return h('div', null, directCard(), h('details', { class: 'card', style: 'margin-top:12px' }, h('summary', null, 'Abruf über den PC (Abrufprogramm)'),
+      h('p', null, 'Ein kleines Programm auf dem PC holt die Daten und legt sie in den Speicherordner. Der Garmin-Schlüssel bleibt auf dem PC. Es läuft nur, wenn der PC eingeschaltet ist.'),
       h('ol', null,
-        h('li', null, 'In Garmin Connect den Schlüssel erstellen: ', h('a', { href: 'https://connect.garmin.com/app/settings/personalApiToken', target: '_blank', rel: 'noopener' }, 'connect.garmin.com, Persönlicher API-Schlüssel'), '. Bedingungen lesen, Laufzeit wählen (am besten ein Jahr), Schlüssel kopieren. Er wird nur einmal angezeigt.'),
-        h('li', null, 'Am PC im Speicherordner den Unterordner ', h('b', null, 'garmin'), ' öffnen und ', h('b', null, 'Garmin-Abruf.cmd'), ' doppelklicken.'),
-        h('li', null, 'Den Schlüssel im Fenster einfügen und Enter drücken. Er wird verschlüsselt nur auf diesem PC gespeichert, nicht im Drive.'),
-        h('li', null, 'Für den automatischen Abruf alle zwei Stunden einmal ', h('b', null, 'Garmin-automatisch-einrichten.cmd'), ' doppelklicken.'),
-        h('li', null, 'Für den Rückblick über ein Jahr einmalig: Garmin-Abruf.cmd mit dem Zusatz ', h('code', null, '-Tage 365'), ' starten.')),
-      h('p', { class: 'small muted' }, 'Den Schlüssel nie in einen Chat, ein Dokument oder eine Webseite einfügen. Bei Verdacht in Garmin Connect löschen und neu erstellen.'));
+        h('li', null, 'In Garmin Connect den Schlüssel erstellen: ', h('a', { href: 'https://connect.garmin.com/app/settings/personalApiToken', target: '_blank', rel: 'noopener' }, 'connect.garmin.com, Persönlicher API-Schlüssel'), '. Er wird nur einmal angezeigt.'),
+        h('li', null, 'Am PC im Speicherordner den Unterordner ', h('b', null, 'garmin'), ' öffnen und ', h('b', null, 'Garmin-Abruf.cmd'), ' doppelklicken, Schlüssel einfügen.'),
+        h('li', null, 'Für den automatischen Abruf alle zwei Stunden einmal ', h('b', null, 'Garmin-automatisch-einrichten.cmd'), ' doppelklicken.'))));
   }
 
   views.erholung = el => {
@@ -215,7 +287,7 @@
     const info = h('span', { class: 'muted small' }, has() ? 'Garmin-Daten vom ' + T.fmtDs((g.stand || '').slice(0, 10)) + ' ' + new Date(g.stand).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }) + (g.vollstaendig === false ? ', unvollständig' : '') : (state || 'Noch keine Garmin-Daten.'));
     const head = h('div', { class: 'spread', style: 'flex-wrap:wrap;gap:8px' }, h('h1', { style: 'margin:0' }, 'Erholung'),
       h('div', { class: 'row' }, has() ? [[28, '4 Wochen'], [90, '3 Monate'], [365, '1 Jahr']].map(([n, l]) => h('button', { class: (n === span ? '' : 'ghost ') + 'mini', onclick: () => { span = n; T.render(); } }, l)) : null,
-        h('button', { class: 'ghost mini', onclick: async () => { info.textContent = 'Lese Garmin-Daten …'; const ok = await sync(true); if (!ok) { info.textContent = state || 'Keine neuen Daten.'; if (!state) T.render(); } } }, 'Jetzt einlesen')));
+        h('button', { class: 'ghost mini', onclick: async () => { info.textContent = directOn() ? 'Abruf bei Garmin läuft …' : 'Lese Garmin-Daten …'; const ok = directOn() ? await direct(35, (a, b) => { info.textContent = 'Abruf läuft, ' + a + ' von ' + b + ' …'; }) : await sync(true); if (!ok) { info.textContent = state || 'Keine neuen Daten.'; if (!state) T.render(); } } }, directOn() ? 'Jetzt abrufen' : 'Jetzt einlesen')));
     if (!has()) return rc(el, head, h('p', null, info), setup());
 
     const ks = days(span, t), x = ks.map((k, i) => i), xfmt = v => fmtDs(ks[v]), col = f => ks.map(k => val(k, f));
@@ -268,6 +340,6 @@
   /* Lücken für seltene Messwerte (VO2max, Gewicht) mit dem letzten Wert füllen, damit eine Linie entsteht */
   function fill(a) { let last = null; return a.map(v => (v != null ? (last = v) : last)); }
 
-  T.garmin = { ingest, sync, has, status, summary, forActivity, activityText, activityCard, tile, get state() { return state; } };
+  T.garmin = { ingest, sync, direct, directOn, has, status, summary, forActivity, activityText, activityCard, tile, get state() { return state; } };
   dispatchEvent(new Event('ta-garmin-ready'));
 })();

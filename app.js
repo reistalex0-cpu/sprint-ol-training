@@ -4,14 +4,14 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.17.1';
+const VERSION = '2.18.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
 /* ---------- App-Sperre: Schlüssel und Daten liegen mit Passwort verschlüsselt im Browser ----------
    Verfahren: PBKDF2 (SHA-256, 600'000 Runden) leitet aus dem Passwort einen AES-256-GCM-Schlüssel ab. Der Tresor «ta.vault» im
    localStorage enthält alle geschützten Einträge. Nach dem Entsperren liegen sie nur für die laufende Sitzung im sessionStorage. */
-const VKEYS = ['icuKey', 'claudeKey', 'gtoken', 'data', 'chat', 'review', 'thumbs', 'solvName', 'icuAthlete', 'base'];
+const VKEYS = ['icuKey', 'claudeKey', 'gtoken', 'data', 'chat', 'review', 'thumbs', 'solvName', 'icuAthlete', 'base', 'garminKey', 'garminTok'];
 const b64 = { enc: u => { const b = new Uint8Array(u); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(t); }, dec: t => Uint8Array.from(atob(t), c => c.charCodeAt(0)) };
 const vault = {
   ITER: 2000000, IDLE: 15 * 60000,
