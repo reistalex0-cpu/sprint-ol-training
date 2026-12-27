@@ -56,7 +56,7 @@ const str = d => ({ type: 'string', description: d }), dat = d => ({ type: 'stri
 const SPORTS = ['Run', 'WeightTraining', 'Ride', 'Hike', 'NordicSki', 'Note'];
 const TOOLS = [
   { name: 'get_calendar', description: 'Liest absolvierte Einheiten und geplante Einheiten aus intervals.icu für einen Zeitraum (höchstens 62 Tage).', input_schema: S({ von: dat('Erster Tag.'), bis: dat('Letzter Tag.') }, ['von', 'bis']) },
-  { name: 'get_activity', description: 'Liest alle Angaben einer absolvierten Einheit inklusive Intervallen und Zeit in Zonen.', input_schema: S({ id: str('ID der Einheit aus get_calendar.') }, ['id']) },
+  { name: 'get_activity', description: 'Liest alle Angaben einer absolvierten Einheit inklusive Intervallen und Zeit in Zonen. Wenn Garmin eingerichtet ist, zusätzlich Training Effect, Laufdynamik, Runden laut Uhr und den Verlauf von Leistung, Kadenz und Bodenkontaktzeit (erste gegen zweite Hälfte).', input_schema: S({ id: str('ID der Einheit aus get_calendar.') }, ['id']) },
   { name: 'get_fitness', description: 'Liest Fitness (CTL), Ermüdung (ATL), Form, Ruhepuls, HRV und Schlaf pro Tag aus intervals.icu.', input_schema: S({ tage: { type: 'integer', description: 'Anzahl Tage zurück, 7 bis 365.' } }, ['tage']) },
   { name: 'get_portal_data', description: 'Liest Daten aus dem Trainingsportal.', input_schema: S({ bereich: { type: 'string', enum: ['profil', 'plan', 'phasen_wochen', 'anlaesse', 'aufgaben', 'tagebuch', 'ol_laeufe', 'erholung_garmin'], description: 'erholung_garmin = Tageswerte der Garmin-Uhr der letzten 6 Wochen (HRV mit Normalbereich, Ruhepuls, Schlaf in Minuten, Body Battery, Stress, VO2max), Garmin-Pulszonen und Zusatzwerte der Einheiten (Training Effect, Laufdynamik); profil = Athletenprofil; plan = Trainingsplan-Abschnitte; ol_laeufe = OL-Auswertungen mit Zeitverlust und Fehlerarten.' } }, ['bereich']) },
   { name: 'plan_workout', description: 'Trägt eine geplante Einheit oder Notiz in intervals.icu ein.', input_schema: S({ datum: dat('Tag der Einheit.'), sport: { type: 'string', enum: SPORTS }, name: str('Kurzer Titel.'), minuten: { type: 'integer', description: 'Dauer in Minuten, 0 bei Notiz.' }, load: { type: 'integer', description: 'Soll-Load der Einheit (100 = 1 Stunde an der Schwelle). Dient später dem Soll-Ist-Vergleich.' }, beschreibung: str('Ablauf der Einheit.') }, ['datum', 'sport', 'name']) },
@@ -100,8 +100,9 @@ async function run(name, a) {
     case 'get_activity': {
       needIcu(); const id = encodeURIComponent(a.id);
       const [x, iv] = await Promise.all([icu.api('/activity/' + id), icu.api('/activity/' + id + '/intervals').catch(() => ({}))]);
+      const gd = T.garmin && T.garmin.detailText ? await Promise.race([T.garmin.detailText(x).catch(() => ''), new Promise(r => setTimeout(() => r(''), 12000))]) : '';
       return { ...pick(x, ['id', 'type', 'name', 'description', 'start_date_local', 'moving_time', 'elapsed_time', 'distance', 'total_elevation_gain', 'average_speed', 'average_heartrate', 'max_heartrate', 'average_cadence', 'icu_training_load', 'icu_intensity', 'icu_rpe', 'feel', 'icu_hr_zone_times', 'pace_zone_times', 'calories']),
-        intervalle: (iv.icu_intervals || []).slice(0, 60).map(q => pick(q, ['type', 'label', 'moving_time', 'distance', 'average_speed', 'average_heartrate', 'max_heartrate'])) };
+        intervalle: (iv.icu_intervals || []).slice(0, 60).map(q => pick(q, ['type', 'label', 'moving_time', 'distance', 'average_speed', 'average_heartrate', 'max_heartrate'])), garmin: (T.garmin ? T.garmin.activityText(x) : '') || undefined, garmin_detail: gd || undefined };
     }
     case 'get_fitness': {
       needIcu(); const n = Math.min(365, Math.max(7, a.tage)), w = await icu.get('wellness', addDays(today(), -n), today(), true);
@@ -319,6 +320,8 @@ Schreibe auf Deutsch mit Schweizer Rechtschreibung (ss statt ß), Anrede Sie, sa
 Soll-Ist: Nenne Dauer und Load im Vergleich zum Soll, wenn ein Soll geliefert wird. Nutze Pulsdrift (Entkopplung) und Effizienzfaktor nur bei gleichmässigen Einheiten und nur, wenn sie geliefert werden. Weichen Load aus Puls und Load aus Tempo um mehr als rund 25 % ab, weise in einem Halbsatz auf mögliche unpassende Schwellen hin.
 
 Werden Garmin-Werte geliefert (Training Effect, Laufdynamik, HRV, Schlaf, Body Battery), nutze sie nur, wenn sie die Aussage tragen: Training Effect zur Einordnung des Reizes, Erholungswerte für die Folgerung zu den nächsten Tagen.
+
+Wird «GARMIN IM DETAIL» geliefert (Runden laut Uhr, Verlauf erste / zweite Hälfte, Zusatzwerte): Beurteile bei Intervallen die Gleichmässigkeit der Runden (Tempo, Puls, Leistung) und bei längeren Läufen, ob Kadenz und Bodenkontaktzeit in der zweiten Hälfte nachlassen (Ermüdung der Lauftechnik). Erwähne es nur, wenn es auffällig ist oder die Aussage trägt.
 
 Stütze dich nur auf die gelieferten Daten. Fehlen wichtige Daten (z. B. Puls), sage das in einem Halbsatz und erfinde nichts. Schätze ehrlich ein, auch wenn die Einheit ihren Zweck verfehlt hat.`;
 async function kurz(text) {

@@ -141,5 +141,27 @@
     return box;
   }
 
-  Object.assign(T.garmin, { curves, detailBox, fit, unzip });
+  /* Text für Kurzauswertung und Chat: Zusatzwerte, Runden und Verlauf der Laufdynamik (erste gegen zweite Hälfte) */
+  async function detailText(a) {
+    const id = gid(a); if (!id) return '';
+    const [D, W, F] = await Promise.all([detailOf(id).catch(() => null), workoutOf(id), fitOf(id).catch(() => null)]);
+    const out = [], s = (D && D.summaryDTO) || {};
+    const z = [s.maxPower ? 'Leistung maximal ' + Math.round(s.maxPower) + ' W' : '', s.recoveryHeartRate ? 'Pulsabfall nach 2 min ' + Math.round(s.recoveryHeartRate) : '', s.beginPotentialStamina != null && s.endPotentialStamina != null ? 'Stamina von ' + Math.round(s.beginPotentialStamina) + ' auf ' + Math.round(s.endPotentialStamina) + ' %' : '',
+      s.directWorkoutRpe ? 'Anstrengung laut Eingabe auf der Uhr ' + num(s.directWorkoutRpe / 10, 0) + ' von 10' : '', s.averageTemperature != null ? 'Temperatur am Handgelenk ' + num(s.averageTemperature, 0) + ' °C' : '', s.waterEstimated ? 'Schweissverlust geschätzt ' + Math.round(s.waterEstimated) + ' ml' : ''].filter(Boolean);
+    if (z.length) out.push('Zusatzwerte: ' + z.join(', '));
+    const w = Array.isArray(W) && W[0] && typeof W[0].workoutName === 'string' ? W[0] : null;
+    if (w) out.push('Auf der Uhr ausgeführtes Training: ' + w.workoutName.slice(0, 80));
+    if (F && F.t.length > 10) {
+      const mean = (arr, t0, t1) => { let n = 0, sum = 0; for (let i = 0; i < F.t.length; i++) { if (F.t[i] < t0) continue; if (F.t[i] > t1) break; const v = arr[i]; if (v != null && v > 0) { sum += v; n++; } } return n > 4 ? sum / n : null; };
+      const end = F.t[F.t.length - 1], K = [['Leistung', F.watt, v => Math.round(v) + ' W'], ['Kadenz', F.kad, v => Math.round(v) + ' spm'], ['Bodenkontaktzeit', F.gct, v => Math.round(v) + ' ms'], ['Schrittlänge', F.schritt, v => num(v, 2) + ' m'], ['Vertikalverhältnis', F.vr, v => num(v, 1) + ' %'], ['Atemfrequenz', F.atem, v => Math.round(v) + ' pro min']];
+      if (end >= 1200) { const hv = K.map(([n, arr, f]) => { const p = mean(arr, 0, end / 2), q = mean(arr, end / 2, end); return p && q ? n + ' ' + f(p) + ' / ' + f(q) : ''; }).filter(Boolean); if (hv.length) out.push('Verlauf erste / zweite Hälfte: ' + hv.join(', ')); }
+      else { const hv = K.map(([n, arr, f]) => { const p = mean(arr, 0, end); return p ? n + ' ' + f(p) : ''; }).filter(Boolean); if (hv.length) out.push('Mittelwerte: ' + hv.join(', ')); }
+      const L = F.laps && F.laps.length > 1 ? F.laps.slice(0, 40) : null;
+      if (L) { let prev = 0; out.push('Runden laut Uhr (' + F.laps.length + '):\n' + L.map((l, i) => { const t0 = l.start != null ? l.start : prev, t1 = l.ende; prev = t1; const wt = l.watt || mean(F.watt, t0, t1), g = mean(F.gct, t0, t1), k = mean(F.kad, t0, t1);
+        return [(i + 1) + '.', l.zeit ? fmtT(Math.round(l.zeit)) : '', l.dist ? km(l.dist) : '', l.dist > 20 && l.zeit ? pace(l.dist / l.zeit) : '', l.hf ? 'Puls ' + l.hf + (l.hfMax ? ' (max. ' + l.hfMax + ')' : '') : '', wt ? Math.round(wt) + ' W' : '', k ? 'Kadenz ' + Math.round(k) : '', g ? 'Bodenkontakt ' + Math.round(g) + ' ms' : ''].filter(Boolean).join(' '); }).join('\n')); }
+    }
+    return out.length ? 'GARMIN IM DETAIL (Originaldaten der Uhr):\n' + out.join('\n') : '';
+  }
+
+  Object.assign(T.garmin, { curves, detailBox, detailText, fit, unzip });
 })();

@@ -84,12 +84,14 @@ function assess(a, force) {
     const plan = pairUp(ac.filter(x => x.type), ev).byAc.get(a.id), w = [...wl].reverse().find(x => x.ctl != null);
     const race = T.nextRaces(1, ['A'])[0], ph = T.curPhase(day), wk = d.wochen.find(x => x.ab === monday(day)), zt = a.icu_hr_zone_times;
     const line = x => [fmtDs(dOf(x)), sportName(x.type), x.name || '', dur(x.moving_time), km(x.distance), x.average_heartrate ? 'Puls ' + Math.round(x.average_heartrate) : '', x.icu_training_load ? 'Load ' + x.icu_training_load : ''].filter(Boolean).join(', ');
+    const gdet = T.garmin && T.garmin.detailText ? await Promise.race([T.garmin.detailText(a).catch(() => ''), new Promise(r => setTimeout(() => r(''), 12000))]) : '';
     const text = ['EINHEIT: ' + [fmtD(day), sportName(a.type), a.name || ''].filter(Boolean).join(', '),
       [['Bewegungszeit', dur(a.moving_time)], ['Distanz', km(a.distance)], ['Tempo', speedOrPace(a)], ['Aufstieg', a.total_elevation_gain ? Math.round(a.total_elevation_gain) + ' m' : ''], ['Puls Mittel', a.average_heartrate ? Math.round(a.average_heartrate) : ''], ['Puls max.', a.max_heartrate || ''], ['Load', a.icu_training_load ?? ''], ['Intensität', a.icu_intensity ? Math.round(a.icu_intensity) + ' %' : ''], ['RPE', a.icu_rpe || a.perceived_exertion || ''], ['Gefühl 1 bis 5', a.feel || '']].filter(q => q[1] !== '' && q[1] != null).map(q => q[0] + ' ' + q[1]).join(', '),
       Array.isArray(zt) && zt.some(Boolean) ? 'Zeit in Pulszonen Z1 bis Z' + zt.length + ' (min): ' + zt.map(s => Math.round((s || 0) / 60)).join(', ') : '',
       a.description ? 'Notiz zur Einheit: ' + String(a.description).slice(0, 600) : '',
       metrics(a).length ? 'Kennzahlen: ' + metrics(a).map(q => q.txt).join('; ') : '',
       T.garmin ? T.garmin.activityText(a) : '',
+      gdet,
       plan ? 'GEPLANT WAR: ' + [plan.name, sportName(plan.type), dur(plan.moving_time) ? 'Soll-Dauer ' + dur(plan.moving_time) + ' (Ist ' + dev(a.moving_time, plan.moving_time) + ')' : '', plan.icu_training_load ? 'Soll-Load ' + plan.icu_training_load + ' (Ist ' + dev(a.icu_training_load, plan.icu_training_load) + ')' : ''].filter(Boolean).join(', ') + (plan.description ? '\nBeschreibung Plan: ' + String(plan.description).slice(0, 900) : '') : 'GEPLANT WAR: keine zugeordnete geplante Einheit.',
       'UMFELD: ' + [ph ? 'Phase ' + ph.name + (ph.schwerpunkt ? ' (' + ph.schwerpunkt + ')' : '') : '', wk ? 'Wochenziel ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total' : '', w ? 'Fitness ' + num(w.ctl) + ', Ermüdung ' + num(w.atl) + ', Form ' + num(w.ctl - w.atl) : '', race ? 'Hauptziel ' + race.name + ' in ' + Math.max(0, daysBetween(day, race.von)) + ' Tagen' : '', d.werte?.schwellePuls ? 'Schwellenpuls ' + d.werte.schwellePuls : '', d.werte?.hfMax ? 'HFmax ' + d.werte.hfMax : ''].filter(Boolean).join('; '),
       T.garmin ? T.garmin.summary(addDays(day, 1) <= today() ? addDays(day, 1) : day, 4) : '',
