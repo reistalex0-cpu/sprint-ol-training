@@ -29,21 +29,21 @@
   const KNOTEN = {
     halbmastwurf: { name: 'Halbmastwurf (HMS)', video: 'https://youtu.be/sQ8-QSjjF5U', seiten: true, text: 'Bremsschlinge im HMS-Karabiner zum Sichern im Vor- und Nachstieg und zum Ablassen. Das Seil läuft über den Karabiner, vorne um das Lastseil herum und in Gegenrichtung nochmals über den Karabiner. Das Bremsseil liegt auf der Seite des Karabinerrückens, nie über dem Verschluss. Darum den Karabiner je nach Bremshand anders einhängen.',
       bau: () => kette([
-        st('Seil einhängen: Das Lastseil läuft vorne hoch und über den Karabiner.', seg(1, [118, 194], [118, 82])),
-        st('Das Bremsseil hängt hinten herunter.', seg(0, [118, 82], [102, 108])),
+        st('Seil in die Hand nehmen. Das Lastseil läuft vorne hoch.', seg(1, [118, 194], [118, 82])),
+        st('Nach hinten umlegen: Das ist die erste Schlaufe.', seg(0, [118, 82], [102, 108])),
         Object.assign(seg(0, [102, 108], [98, 150], [96, 194]), { bis: 3 }),
         st('Bremsseil fassen und vorne um das Lastseil führen.', seg(3, [102, 108], [106, 126], [130, 134], [154, 126], [160, 108])),
-        st('Die Schlaufe von hinten nochmals in den Karabiner einhängen.', seg(0, [160, 108], [178, 82])),
+        st('Nach hinten zur zweiten Schlaufe legen. Beide Schlaufen liegen nebeneinander.', seg(0, [160, 108], [178, 82])),
         st('Das Bremsseil läuft vorne herunter, auf der Seite des Karabinerrückens.', seg(1, [178, 82], [186, 130], [192, 194]))
       ], KAR, { marken: [[84, 190, 'Lastseil'], [238, 190, 'Bremsseil'], [38, 16, 'Verschluss'], [270, 20, 'Rücken']], fertig: 'Fertig. Verschluss zuschrauben. Die Bremshand bleibt immer am Bremsseil.' }) },
     mastwurf: { name: 'Mastwurf', video: 'https://www.youtube.com/watch?v=s8xcZzWsdUY', text: 'Zur Selbstsicherung am Stand im Verschlusskarabiner. Zwei gleich gerichtete Schlingen, beide Stränge laufen unter dem schrägen Strang durch. Länge einstellen: Mittelsteg aufziehen und Seil verschieben.',
       bau: () => kette([
-        st('Seil von vorne über den Karabiner legen.', seg(1, [122, 194], [122, 82])),
-        st('Hinten herunterführen.', seg(0, [122, 82], [108, 108])),
+        st('Seil in die Hand nehmen. Der erste Strang läuft vorne hoch.', seg(1, [122, 194], [122, 82])),
+        st('Nach hinten umlegen: erste Schlaufe.', seg(0, [122, 82], [108, 108])),
         st('Vorne schräg über den ersten Strang kreuzen.', seg(3, [108, 108], [184, 82])),
-        st('Wieder hinten herunterführen.', seg(0, [184, 82], [166, 108])),
+        st('Wieder nach hinten: zweite, gleich gerichtete Schlaufe.', seg(0, [184, 82], [166, 108])),
         st('Vorne unter dem schrägen Strang durchstecken.', seg(1, [166, 108], [166, 82])),
-        st('Der zweite Strang läuft über den Karabiner und hängt hinten herunter.', seg(0, [166, 82], [172, 108], [176, 194]))
+        st('Der zweite Strang hängt hinten herunter. Beide Schlaufen zusammenhalten.', seg(0, [166, 82], [172, 108], [176, 194]))
       ], KAR, { marken: [[38, 16, 'Verschluss']], fertig: 'Fertig. Beide Stränge festziehen, Verschluss zuschrauben.' }) },
     achter: { name: 'Achterknoten', video: 'https://www.youtube.com/watch?v=bG-HAIK342g', text: 'Grundform, locker gelegt. Zum Anseilen wird das Seilende durch die Anseilschlaufen geführt und folgt dem Knoten parallel zurück (gesteckter Achter). Zum Schluss an allen Strängen festziehen und kontrollieren.',
       bau: () => frei([[10, 100], [60, 100], [100, 100], [140, 100], [185, 98], [205, 70], [185, 42], [120, 34], [70, 45], [58, 75], [60, 100], [62, 130], [78, 152], [100, 156], [124, 150], [138, 128], [140, 100], [138, 78], [120, 66], [104, 78], [100, 100], [100, 130], [100, 156], [100, 195]], 'O', [[0, 'Seilende zu einer Bucht zurücklegen.'], [.42, 'Das Ende einmal ganz um das feste Seil herumführen.'], [.8, 'Das Ende durch die Bucht stecken.']], 'Fertig. Die Form der Acht ist erkennbar, alle Stränge festziehen.') },
@@ -51,8 +51,8 @@
       bau: () => frei([[15, 120], [70, 122], [130, 118], [185, 95], [200, 60], [175, 32], [140, 40], [125, 75], [140, 115], [175, 150], [215, 140], [225, 105], [205, 78], [170, 70], [130, 78], [90, 60], [40, 40]], 'O', [[0, 'Mit dem Seilende eine Schlaufe legen.'], [.55, 'Das Ende durch die Schlaufe führen.']], 'Fertig. Festziehen, das Ende bleibt lang.') },
     ankerstich: { name: 'Ankerstich', video: 'https://www.youtube.com/watch?v=FhIgziJCm20', text: 'Schnelle Verbindung von Bandschlingen, zum Fixieren einer Schlinge am Baum oder der Selbstsicherungsschlinge am Gurt und im Karabiner. Empfindlich, wenn er unter Last am Fels aufliegt und scheuert.',
       bau: () => kette([
-        st('Die Bucht der Schlinge über den Karabiner legen.', seg(3, [118, 82], [118, 122], [126, 138], [150, 142], [174, 138], [182, 122], [182, 82])),
-        [st('Beide Stränge laufen hinter dem Karabiner herunter.', seg(0, [118, 82], [140, 108])), seg(0, [182, 82], [160, 108])],
+        st('Die Bucht der Schlinge nach vorne legen.', seg(3, [118, 82], [118, 122], [126, 138], [150, 142], [174, 138], [182, 122], [182, 82])),
+        [st('Beide Stränge nach hinten umlegen.', seg(0, [118, 82], [140, 108])), seg(0, [182, 82], [160, 108])],
         [st('Den Rest der Schlinge durch die Bucht ziehen.', seg(1, [140, 108], [140, 194])), seg(1, [160, 108], [160, 194])]
       ], KAR, { marken: [[38, 16, 'Verschluss']], fertig: 'Fertig. Zug gleichmässig auf beide Stränge.' }) },
     prusik: { name: 'Prusikknoten', video: 'https://www.youtube.com/watch?v=H-62E9BKRaU', text: 'Klemmknoten aus Reepschnur (5 bis 6 mm), abhängig von der Seildicke zwei bis drei Wicklungen. Klemmt unter Last, entlastet verschiebbar. Beim Abseilen als Selbstsicherung um beide Seilstränge. Gezeichnet ist je ein Strang der Schlinge oberhalb und unterhalb der Brücke.',
@@ -133,7 +133,14 @@
 
   /* ---------- Räumliche Darstellung ---------- */
   const KARP = (() => { const P = [], bz = (a, b, c, d) => { for (let i = 1; i <= 14; i++) { const t = i / 14, u = 1 - t; P.push([u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0], u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1]]); } }, ln = (a, b, n) => { for (let i = 1; i <= n; i++) P.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
-    P.push([96, 95]); ln([96, 95], [204, 95], 24); bz([204, 95], [238, 95], [248, 70], [232, 50]); ln([232, 50], [208, 30], 7); bz([208, 30], [194, 15], [150, 13], [134, 26]); const g0 = P.length; ln([134, 26], [70, 64], 16); const g1 = P.length; bz([70, 64], [52, 78], [64, 95], [96, 95]); return { P, g0: g0 + 2, g1: g1 - 3 }; })();
+    P.push([96, 95]); ln([96, 95], [204, 95], 24); bz([204, 95], [238, 95], [248, 70], [232, 50]); ln([232, 50], [208, 30], 7); bz([208, 30], [194, 15], [150, 13], [134, 26]); const gA = P.length - 1; ln([134, 26], [70, 64], 16); const gB = P.length - 1; bz([70, 64], [52, 78], [64, 95], [96, 95]); return { P, gA, gB }; })();
+  /* Weg, auf dem der Karabiner durch die Schlaufen gleitet: Verschlusslinie, Nase, Bogen, breiter Schenkel */
+  const BAHN = (() => { const Q = [], d = [64 / 74.43, -38 / 74.43]; for (let i = 0; i <= 14; i++) Q.push([70 + d[0] * 70 * (1 - i / 14), 64 + d[1] * 70 * (1 - i / 14)]); for (let i = KARP.gB + 1; i < KARP.P.length; i++) Q.push(KARP.P[i]); for (let x = 100; x <= 150; x += 5) Q.push([x, 95]);
+    const L = [0]; for (let i = 1; i < Q.length; i++) L.push(L[i - 1] + Math.hypot(Q[i][0] - Q[i - 1][0], Q[i][1] - Q[i - 1][1]));
+    return { L: L[L.length - 1], sN: 70, pt: s => { let i = 1; while (i < Q.length - 1 && L[i] < s) i++; const a = Q[i - 1], b = Q[i], t = Math.max(0, Math.min(1, (s - L[i - 1]) / (L[i] - L[i - 1]))), l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (b[0] - a[0]) / l, (b[1] - a[1]) / l]; } }; })();
+  for (const [id, m] of [['ankerstich', 'band'], ['klemmknoten', 'band'], ['weichesauge', 'band'], ['prusik', 'reep']]) { const b0 = KNOTEN[id].bau; KNOTEN[id].bau = () => Object.assign(b0(), { mat: m }); }
+  const MAT = { seil: { r: 4.75, c: [226, 96, 52], a: [255, 214, 120], b: [52, 62, 84] }, reep: { r: 3.7, c: [150, 96, 206], a: [240, 232, 250], b: null }, band: { r: 4.9, c: [58, 136, 212], a: [176, 214, 248], b: null, band: true }, trag: { r: 11, c: [84, 158, 112], a: [226, 238, 170], b: [34, 70, 60] }, alu: { c: [196, 204, 216] }, huelse: { c: [226, 160, 60] } };
+  const weich = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
   /* Tiefe je Strich aus der Ebene, an den Übergängen weich verbunden. Ergebnis: je Strich Punkte [x, y, z, s] */
   function raum(K) {
     if (K.r3) return K.r3;
@@ -148,34 +155,59 @@
     return K.r3;
   }
   const farbe = (c, k) => 'rgb(' + c.map(v => Math.max(0, Math.min(255, Math.round(v * k)))).join(',') + ')';
-  /* 3D-Bild bis zum Anteil f. opt: spiegel, yaw, pitch (Bogenmass), hand (false = ohne). Gibt den Schritttext zurück. */
+  /* Dauer der Animation in ms. Karabinerknoten brauchen Zeit für das Einhängen. */
+  const dauer = K => K.kar ? Math.max(13000, K.tot * 24 / .55) : Math.max(8000, K.tot * 24);
+  /* 3D-Bild bis zum Anteil f. opt: spiegel, yaw, pitch (Bogenmass), hand (false = ohne). Gibt den Schritttext zurück.
+     Karabinerknoten: zuerst wird der Knoten in der Hand gelegt, dann wird der Karabiner mit offenem Verschluss eingehängt. */
   function zeichne3(cv, K, f, opt) {
     opt = opt || {}; const ctx = cv.getContext('2d'), k = cv.width / 300, sp = opt.spiegel, ya = opt.yaw == null ? -.45 : opt.yaw, pi = opt.pitch == null ? .3 : opt.pitch, ca = Math.cos(ya), sa = Math.sin(ya), cb = Math.cos(pi), sb = Math.sin(pi);
-    ctx.setTransform(k, 0, 0, k, 0, 0); ctx.clearRect(0, 0, 300, 200); ctx.lineJoin = 'round'; ctx.setLineDash([]);
-    const T3 = (x, y, z) => { x = (sp ? 300 - x : x) - 150; y -= 100; const x1 = x * ca + z * sa, z1 = -x * sa + z * ca; return [x1 * .92 + 150, (y * cb - z1 * sb) * .92 + 100, y * sb + z1 * cb]; };
-    const R = raum(K), pos = f * K.tot, items = [], add = (a, b, r, c) => { const A = T3(a[0], a[1], a[2]), B = T3(b[0], b[1], b[2]); items.push([(A[2] + B[2]) / 2, A, B, r, c]); };
-    if (K.kar) { const P = KARP.P; for (let i = 1; i < P.length; i++) add([P[i - 1][0], P[i - 1][1], 0], [P[i][0], P[i][1], 0], i > KARP.g0 && i <= KARP.g1 ? 11.5 : 10, i > KARP.g0 && i <= KARP.g1 ? [205, 168, 92] : [150, 160, 172]); }
-    if (K.balken) for (let y = 6; y < 194; y += 4) add([150, y, 0], [150, Math.min(194, y + 4), 0], 11, [150, 160, 172]);
-    let tip = null, n = 0, fuehr = null;
+    ctx.setTransform(k, 0, 0, k, 0, 0); ctx.lineJoin = 'round'; ctx.setLineDash([]);
+    const bg = ctx.createRadialGradient(140, 80, 10, 150, 100, 210); bg.addColorStop(0, '#27313f'); bg.addColorStop(1, '#10151c'); ctx.fillStyle = bg; ctx.fillRect(0, 0, 300, 200);
+    const A = K.kar ? .55 : 1, pos = (f >= 1 ? 1 : Math.min(1, f / A)) * K.tot;
+    let kk = 1, th = 0, C = [150, 95], offen = 0, schraub = 1, cam = 1, cap = null;
+    if (K.kar && f < 1) { let s = 48, off = 62; kk = .62; schraub = 0; cam = weich((f - .62) / .3);
+      if (f >= A) { const a = weich((f - A) / .08); off = 62 * (1 - a); offen = a; cap = 'Karabiner ansetzen: Die Stränge drücken den Verschluss nach innen auf.'; }
+      if (f >= .63) { s = 48 + (BAHN.L - 48) * weich((f - .63) / .26); offen = 1 - weich((s - BAHN.sN - 8) / 30); cap = offen > .05 ? 'Die Nase des Karabiners durch alle Schlaufen führen.' : 'Verschluss schnappt zu. Das Seil gleitet in den breiten Bogen.'; }
+      if (f >= .9) { const c = weich((f - .9) / .09); kk = .62 + .38 * c; schraub = c; cap = 'Knoten ordnen und Verschluss zuschrauben.'; }
+      const q = BAHN.pt(s); th = Math.atan2(q[3], q[2]); C = [q[0] - q[3] * off, q[1] + q[2] * off]; }
+    const sc = .64 + .28 * cam, cy = 52 + 48 * cam, ct = Math.cos(-th), stn = Math.sin(-th);
+    const T3 = (x, y, z) => { x = (sp ? 300 - x : x) - 150; y -= cy; const x1 = x * ca + z * sa, z1 = -x * sa + z * ca; return [x1 * sc + 150, (y * cb - z1 * sb) * sc + 100, y * sb + z1 * cb]; };
+    const KW = p => { const x = p[0] - C[0], y = p[1] - C[1]; return [x * ct - y * stn + 150, x * stn + y * ct + 95, 0]; };
+    const R = raum(K), items = [], add = (a, b, r, m, s) => { const A1 = T3(a[0], a[1], a[2]), B1 = T3(b[0], b[1], b[2]); items.push([(A1[2] + B1[2]) / 2, A1, B1, r * sc / .92, m, s]); };
+    if (K.kar) { const P = KARP.P.map(p => p.slice()), h = P[KARP.gA], w = -.6 * offen, cw = Math.cos(w), sw = Math.sin(w), n = KARP.gB - KARP.gA;
+      for (let i = KARP.gA + 1; i <= KARP.gB; i++) { const x = P[i][0] - h[0], y = P[i][1] - h[1]; P[i] = [h[0] + x * cw - y * sw, h[1] + x * sw + y * cw]; }
+      const h0 = .12 + .3 * schraub, h1 = h0 + .5;
+      for (let i = 1; i < P.length; i++) { if (i === KARP.gB + 1 && offen > .03) continue; const g = (i - KARP.gA) / n, tor = i > KARP.gA && i <= KARP.gB, hu = tor && g > h0 && g <= h1; add(KW(P[i - 1]), KW(P[i]), hu ? 11.6 : tor ? 8.6 : 10, hu ? MAT.huelse : MAT.alu, i); } }
+    if (K.balken) for (let y = -60; y < 260; y += 3) add([150, y, 0], [150, y + 3, 0], 11, MAT.trag, y + 60);
+    const M = MAT[K.mat || 'seil']; let tip = null, n = 0, fuehr = null;
+    const kx = q => [150 + (q[0] - 150) * kk, q[1], q[2]];
     K.strokes.forEach((s, i) => {
       if (!K.lagen && i) return; const p = R[K.lagen ? i : 0]; if (pos <= s.s0 || (s.e0 != null && pos >= s.e0 && f < 1) || (s.e0 != null && f >= 1)) return;
-      const ende = p[p.length - 1][3]; if (s.fuehr) { if (f < 1 && pos < ende) fuehr = p.filter(q => q[3] <= pos); if (!(f < 1 && pos < ende)) return; }
-      let last = null; for (let j = 1; j < p.length; j++) { if (p[j][3] > pos) break; if (!s.fuehr) add(p[j - 1], p[j], 4.75, [255, 154, 87]); last = j; }
-      if (f < 1 && pos < ende && last != null && s.e0 == null) { const A = T3(...p[Math.max(0, last - 1)]), B = T3(...p[last]); tip = tip ? [(tip[0] * n + B[0]) / (n + 1), (tip[1] * n + B[1]) / (n + 1), 0, Math.max(tip[3], Math.abs(tip[1] - B[1]))] : [B[0], B[1], Math.atan2(B[1] - A[1], B[0] - A[0]), 0]; n++; }
+      const ende = p[p.length - 1][3], laeuft = f < A && pos < ende; if (s.fuehr) { if (laeuft) fuehr = p.filter(q => q[3] <= pos); return; }
+      let last = null; for (let j = 1; j < p.length; j++) { if (p[j][3] > pos) break; add(kx(p[j - 1]), kx(p[j]), M.r, M, p[j][3]); last = j; }
+      if (last != null) { add(kx(p[0]), kx(p[0]), M.r, M, 'kugel'); add(kx(p[last]), kx(p[last]), M.r, M, 'kugel'); }
+      if (laeuft && last != null && s.e0 == null) { const A1 = T3(...kx(p[Math.max(0, last - 1)])), B1 = T3(...kx(p[last])); tip = tip ? [(tip[0] * n + B1[0]) / (n + 1), (tip[1] * n + B1[1]) / (n + 1), 0, Math.max(tip[3], Math.abs(tip[1] - B1[1]))] : [B1[0], B1[1], Math.atan2(B1[1] - A1[1], B1[0] - A1[0]), 0]; n++; }
     });
+    /* Schatten auf der Wand: je Dicke ein Zug, damit sich nichts aufsummiert */
+    const sch = new Map(); for (const it of items) { if (it[5] === 'kugel') continue; const key = Math.round(it[3]); if (!sch.has(key)) sch.set(key, new Path2D()); const pa = sch.get(key); pa.moveTo(it[1][0] + 7, it[1][1] + 9); pa.lineTo(it[2][0] + 7, it[2][1] + 9); }
+    ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(0,0,0,.22)'; for (const [r, pa] of sch) { ctx.lineWidth = 2 * r + 2; ctx.stroke(pa); }
     items.sort((a, b) => a[0] - b[0]);
-    for (const [z, A, B, r, c] of items) { const h = Math.max(.62, Math.min(1.08, .86 + z / 110));
-      ctx.lineCap = 'butt'; ctx.strokeStyle = '#0d1218'; ctx.lineWidth = 2 * r + 2.6; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-      ctx.lineCap = 'round'; ctx.strokeStyle = farbe(c, h * .8); ctx.lineWidth = 2 * r; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-      ctx.lineCap = 'butt'; ctx.strokeStyle = farbe(c, h); ctx.lineWidth = 1.35 * r; ctx.beginPath(); ctx.moveTo(A[0] - r * .16, A[1] - r * .2); ctx.lineTo(B[0] - r * .16, B[1] - r * .2); ctx.stroke();
-      ctx.strokeStyle = farbe(c, h * 1.22); ctx.lineWidth = .5 * r; ctx.beginPath(); ctx.moveTo(A[0] - r * .34, A[1] - r * .42); ctx.lineTo(B[0] - r * .34, B[1] - r * .42); ctx.stroke(); }
-    if (fuehr && fuehr.length > 1) { ctx.setLineDash([5, 6]); ctx.strokeStyle = '#e9eef5'; ctx.lineWidth = 1.6; ctx.beginPath(); fuehr.forEach((q, i) => { const A = T3(q[0], q[1], q[2]); i ? ctx.lineTo(A[0], A[1]) : ctx.moveTo(A[0], A[1]); }); ctx.stroke(); ctx.setLineDash([]); }
-    if (tip && opt.hand !== false) hand(ctx, tip[0], tip[1], n > 1 ? 0 : tip[2], n > 1 ? tip[3] : 0);
-    if (K.marken && f >= 1 && opt.marken !== false) { ctx.font = '600 10.5px system-ui, sans-serif'; ctx.fillStyle = '#9aa7b6'; ctx.textAlign = 'center'; for (const m of K.marken) { const A = T3(m[0], m[1], 0); ctx.fillText(m[2], Math.max(28, Math.min(272, A[0])), Math.max(10, Math.min(194, A[1]))); } }
-    if (f >= 1) return K.fertig || '';
+    let ux = 0, uy = 0; const zug = (A1, B1, ox, oy, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(A1[0] + ox - ux, A1[1] + oy - uy); ctx.lineTo(B1[0] + ox + ux, B1[1] + oy + uy); ctx.stroke(); };
+    ctx.lineCap = 'butt';
+    for (const [z, A1, B1, r, m, s] of items) { const h = Math.max(.6, Math.min(1.08, .86 + z / 110)), c = m.c, dx = B1[0] - A1[0], dy = B1[1] - A1[1], l = Math.hypot(dx, dy) || 1, px = -dy / l, py = dx / l;
+      if (s === 'kugel') { ctx.fillStyle = '#0b0f14'; ctx.beginPath(); ctx.arc(A1[0], A1[1], r + 1.2, 0, 7); ctx.fill(); ctx.fillStyle = farbe(c, h * .7); ctx.beginPath(); ctx.arc(A1[0], A1[1], r, 0, 7); ctx.fill(); ctx.fillStyle = farbe(c, h); ctx.beginPath(); ctx.arc(A1[0] - r * .2, A1[1] - r * .25, r * .6, 0, 7); ctx.fill(); continue; }
+      ux = dx / l * .7; uy = dy / l * .7; zug(A1, B1, 0, 0, 2 * r + 2.4, '#0b0f14'); zug(A1, B1, 0, 0, 2 * r, farbe(c, h * .6));
+      zug(A1, B1, -r * .1, -r * .12, 1.6 * r, farbe(c, h * .82)); zug(A1, B1, -r * .2, -r * .25, 1.1 * r, farbe(c, h)); zug(A1, B1, -r * .36, -r * .44, .36 * r, farbe(c, h * (m.a ? 1.14 : 1.45)));
+      if (m.a) { const t = Math.floor(s / (r > 8 ? 5 : 3.2));
+        if (m.band) { zug(A1, B1, 0, 0, .26 * r, farbe(m.a, h * .9)); zug(A1, B1, px * r * .74, py * r * .74, .2 * r, farbe(c, h * .5)); zug(A1, B1, -px * r * .74, -py * r * .74, .2 * r, farbe(c, h * .5)); }
+        else if (t % 2 === 0) zug(A1, B1, px * r * .42, py * r * .42, .36 * r, farbe(m.a, h)); else zug(A1, B1, -px * r * .42, -py * r * .42, .36 * r, farbe(m.b || m.a, h * (m.b ? 1 : .8))); } }
+    if (fuehr && fuehr.length > 1) { ctx.setLineDash([5, 6]); ctx.strokeStyle = '#e9eef5'; ctx.lineWidth = 1.6; ctx.beginPath(); fuehr.forEach((q, i) => { const A1 = T3(q[0], q[1], q[2]); i ? ctx.lineTo(A1[0], A1[1]) : ctx.moveTo(A1[0], A1[1]); }); ctx.stroke(); ctx.setLineDash([]); }
+    if (opt.hand !== false) { if (tip) hand(ctx, tip[0], tip[1], n > 1 ? 0 : tip[2], n > 1 ? tip[3] : 0); else if (cap && K.kar) { const a = KW([236, 66]), b = KW([222, 40]), A1 = T3(a[0], a[1], 14), B1 = T3(b[0], b[1], 14); hand(ctx, A1[0], A1[1], Math.atan2(A1[1] - B1[1], A1[0] - B1[0]), 0); } }
+    if (K.marken && f >= 1 && opt.marken !== false) { ctx.font = '600 10.5px system-ui, sans-serif'; ctx.fillStyle = '#9aa7b6'; ctx.textAlign = 'center'; for (const m of K.marken) { const A1 = T3(m[0], m[1], 0); ctx.fillText(m[2], Math.max(28, Math.min(272, A1[0])), Math.max(10, Math.min(194, A1[1]))); } }
+    if (f >= 1) return K.fertig || ''; if (cap) return cap;
     let txt = ''; for (const [s, t] of K.schritte || []) if (pos >= s) txt = t; return txt;
   }
-  root.Knoten = { KNOTEN, zeichne, zeichne3, raum, frei, FOLGE: ['halbmastwurf', 'mastwurf', 'achter', 'sackstich', 'ankerstich', 'prusik', 'klemmknoten', 'weichesauge'] };
+  root.Knoten = { KNOTEN, zeichne, zeichne3, dauer, raum, frei, FOLGE: ['halbmastwurf', 'mastwurf', 'achter', 'sackstich', 'ankerstich', 'prusik', 'klemmknoten', 'weichesauge'] };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* Bergwissen: Lernkarten zu Knoten, Wetter und Situationen mit Wiederholung in wachsenden Abständen (Karteikasten).
@@ -327,7 +359,7 @@
       const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const bild = (f, t) => { const txt = window.Knoten.zeichne3(cv, K, f, { spiegel, yaw: -.42 + (ruhig ? 0 : .16 * Math.sin(t / 1700)), pitch: .3 }); if (cap.textContent !== txt) cap.textContent = txt; };
       const fertig = () => window.Knoten.zeichne3(fix, K, 1, { spiegel, yaw, pitch, marken: false });
-      const play = () => { cancelAnimationFrame(raf); const t0 = performance.now(), D = Math.max(8000, K.tot * 24); const step = now => { const f = Math.min(1, (now - t0) / D); bild(f, now - t0); if (f < 1 && document.body.contains(cv)) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); };
+      const play = () => { cancelAnimationFrame(raf); const t0 = performance.now(), D = window.Knoten.dauer(K); const step = now => { const f = Math.min(1, (now - t0) / D); bild(f, now - t0); if (f < 1 && document.body.contains(cv)) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); };
       cv.onclick = play; bild(1, 0); fertig(); if (!ruhig) setTimeout(play, 300);
       /* Fertigen Knoten mit Maus oder Finger drehen */
       let zieh = null; fix.onpointerdown = e => { zieh = [e.clientX, e.clientY, yaw, pitch]; fix.setPointerCapture(e.pointerId); fix.style.cursor = 'grabbing'; };
@@ -340,7 +372,7 @@
     };
     window.Knoten.FOLGE.forEach(id => { const b = h('button', { type: 'button', class: 'ghost mini', 'aria-pressed': 'false' }, window.Knoten.KNOTEN[id].name.replace(/ \(.*/, '')); b.dataset.id = id; b.onclick = () => zeige(id); wahl.append(b); });
     rc(el, h('h1', null, 'Knotenkunde'), menu,
-      h('p', { class: 'muted small' }, 'Die acht Knoten der Ortovox Safety Academy Lab Rock. In der Animation führt die Hand Seil oder Schlinge Schritt für Schritt in 3D, der Text darunter nennt den Handgriff. Daneben (am Handy darunter) steht der fertige Knoten als 3D-Bild, das sich mit Maus oder Finger drehen lässt. Antippen der Animation startet sie neu. Die Zeichnungen sind eigene, vereinfachte Darstellungen, das Video zeigt das Legen am echten Seil.'),
+      h('p', { class: 'muted small' }, 'Die acht Knoten der Ortovox Safety Academy Lab Rock. In der Animation führt die Hand Seil, Reepschnur oder Bandschlinge Schritt für Schritt in 3D, der Text darunter nennt den Handgriff. Bei Halbmastwurf, Mastwurf und Ankerstich wird der Knoten zuerst in der Hand gelegt, dann wird der Karabiner mit offenem Verschluss eingehängt und zugeschraubt. Daneben (am Handy darunter) steht der fertige Knoten als 3D-Bild, das sich mit Maus oder Finger drehen lässt. Antippen der Animation startet sie neu. Die Zeichnungen sind eigene, vereinfachte Darstellungen, das Video zeigt das Legen am echten Seil.'),
       wahl, buehne, h('div', { style: 'height:12px' }), uebenKarte('Knoten'), stage, nachschlagen('Knoten'), hinweis);
     zeige(window.Knoten.KNOTEN[T.LS.get('bergKnoten', '')] ? T.LS.get('bergKnoten', '') : window.Knoten.FOLGE[0]);
   };
