@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.22.0';
+const VERSION = '2.23.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -1149,7 +1149,7 @@ function render() {
   if (hsh.startsWith('akt-')) { name = 'aktivitaet'; arg = hsh.slice(4); }
   if (hsh.startsWith('plan-')) { name = 'einheit'; arg = hsh.slice(5); }
   if (!views[name]) name = 'heute';
-  const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'erholung', 'einstellungen', 'mehr'].includes(name);
+  const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'erholung', 'trocken', 'berg', 'einstellungen', 'mehr'].includes(name);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + ({ olEdit: 'ol', aktivitaet: 'kalender', einheit: 'kalender' }[name] || name)) || a.removeAttribute('aria-current'));
   document.querySelectorAll('#tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   $('#tabs a[href="#mehr"]').classList.toggle('on', moreTab);
