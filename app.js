@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.26.0';
+const VERSION = '2.27.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -1138,7 +1138,18 @@ views.einstellungen = el => {
       h('p', { class: 'small muted' }, 'Stand der Daten: ' + new Date(data.aktualisiert).toLocaleString('de-CH') + '. App-Version ' + VERSION + '.')));
 };
 
-views.mehr = el => rc(el, h('h1', null, 'Mehr'), h('div', { class: 'card' }, h('ul', { class: 'list morelist' }, [...document.querySelectorAll('#tabs a.more')].map(a => h('li', { class: a.classList.contains('sub') ? 'subli' : null }, h('a', { href: a.getAttribute('href') }, a.textContent))))));
+views.mehr = el => rc(el, h('h1', null, 'Mehr'), h('div', { class: 'card' }, h('ul', { class: 'list morelist' }, [...document.querySelectorAll('#tabs a.it')].map(a => h('li', { class: a.classList.contains('sub') ? 'subli' : null }, h('a', { href: a.getAttribute('href') }, a.textContent))))));
+
+/* ---------- Menü: Oberkategorien ---------- */
+const mobil = () => matchMedia('(max-width:900px)').matches;
+function setGrp(g, auf) { g.classList.toggle('zu', !auf); g.querySelector('.gh').setAttribute('aria-expanded', String(auf)); }
+document.querySelectorAll('#tabs .grp').forEach(g => {
+  const zu = LS.get('menuZu', []); if (zu.includes(g.dataset.g)) setGrp(g, false);
+  g.querySelector('.gh').addEventListener('click', () => {
+    if (mobil()) { location.hash = (LS.get('menuLetzt', {})[g.dataset.g]) || g.querySelector('a.it').getAttribute('href'); return; }
+    const auf = g.classList.contains('zu'); setGrp(g, auf); LS.set('menuZu', [...document.querySelectorAll('#tabs .grp.zu')].map(x => x.dataset.g));
+  });
+});
 
 /* ---------- Router ---------- */
 function render() {
@@ -1150,11 +1161,14 @@ function render() {
   if (hsh.startsWith('plan-')) { name = 'einheit'; arg = hsh.slice(5); }
   if (hsh.startsWith('berg-')) { name = 'berg'; arg = hsh.slice(5); }
   if (!views[name]) name = 'heute';
-  const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'erholung', 'trocken', 'berg', 'einstellungen', 'mehr'].includes(name);
-  document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + ({ olEdit: 'ol', aktivitaet: 'kalender', einheit: 'kalender' }[name] || name)) || a.removeAttribute('aria-current'));
-  document.querySelectorAll('#tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
-  $('#tabs a[href="#mehr"]').classList.toggle('on', moreTab);
-  $('#tabs').classList.toggle('auf-berg', name === 'berg'); document.querySelectorAll('#tabs a.sub').forEach(s => s.classList.toggle('akt', s.getAttribute('href') === '#' + hsh || (hsh === 'berg' && s.getAttribute('href') === '#berg-uebersicht')));
+  const cur = '#' + ({ olEdit: 'ol', aktivitaet: 'kalender', einheit: 'kalender' }[name] || name);
+  document.querySelectorAll('#tabs a').forEach(a => a.getAttribute('href') === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $('#tabs').classList.toggle('auf-berg', name === 'berg'); document.querySelectorAll('#tabs a.sub').forEach(s => s.classList.toggle('akt', s.getAttribute('href') === '#' + hsh));
+  /* Oberkategorien: aktive Gruppe markieren und öffnen, am Handy die Unterpunkte oben in der Ansicht zeigen */
+  const st = $('#subtabs'); let grp = null;
+  document.querySelectorAll('#tabs .grp').forEach(g => { const on = !!g.querySelector('a[aria-current]'); g.classList.toggle('on', on); if (on) { grp = g; setGrp(g, true); } });
+  if (grp) rc(st, [...grp.querySelectorAll('a.it:not(.sub)')].map(a => h('a', { href: a.getAttribute('href'), 'aria-current': a.hasAttribute('aria-current') ? 'page' : null }, a.textContent))); st.hidden = !grp;
+  if (grp) { const l = LS.get('menuLetzt', {}); l[grp.dataset.g] = cur; LS.set('menuLetzt', l); }
   try { views[name](v, arg); } catch (e) { console.error(e); rc(v, h('div', { class: 'empty' }, 'Fehler in der Ansicht: ' + e.message)); }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });

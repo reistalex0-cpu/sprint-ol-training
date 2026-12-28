@@ -18,25 +18,44 @@
 <body>
 <nav class="side" id="tabs" aria-label="Hauptnavigation">
   <div class="brand"><img src="icons/icon.svg" alt="" width="28" height="28"><span>Trainingsportal</span></div>
-  <a href="#heute"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Start</span></a>
-  <a class="only-m" href="#chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span>Chat</span></a>
-  <a href="#kalender"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Kalender</span></a>
-  <a href="#fitness"><svg viewBox="0 0 24 24"><path d="M3 18l5-7 4 4 4-8 5 6"/></svg><span>Fitness</span></a>
-  <a href="#ol"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span>OL<span class="not-m">-Auswertung</span></span></a>
-  <a class="more" href="#plan"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg><span>Plan</span></a>
-  <a class="more" href="#anlaesse"><svg viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></svg><span>Anlässe</span></a>
-  <a class="more" href="#tagebuch"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6"/></svg><span>Tagebuch</span></a>
-  <a class="more" href="#aufgaben"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-4M4 15l2 2 3-4M12 8h8M12 16h8"/></svg><span>Aufgaben</span></a>
-  <a class="more" href="#profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg><span>Profil</span></a>
-  <a class="more" href="#trocken"><svg viewBox="0 0 24 24"><path d="M4 20l5-14 3 8 2-4 6 10z"/><circle cx="17" cy="6" r="2.5"/></svg><span>Trockentraining</span></a>
-  <a class="more" href="#berg"><svg viewBox="0 0 24 24"><path d="M8 4c5 0 8 3 8 8s-3 8-8 8M16 4c-5 0-8 3-8 8s3 8 8 8"/></svg><span>Bergwissen</span></a>
-  <a class="more sub" href="#berg-knoten"><span>Knotenkunde</span></a>
-  <a class="more sub" href="#berg-wetter"><span>Wetterkunde</span></a>
-  <a class="more sub" href="#berg-situation"><span>Situationskunde</span></a>
-  <a class="more" href="#erholung"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>Erholung</span></a>
-  <a class="more" href="#lawinen"><svg viewBox="0 0 24 24"><path d="M2 20l7-12 4 6 2-3 7 9z"/></svg><span>Lawinen</span></a>
-  <a class="more" href="#einstellungen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Einstellungen</span></a>
-  <a class="only-m" href="#mehr"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Mehr</span></a>
+  <a class="t0" href="#heute"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Start</span></a>
+  <a class="t0 only-m" href="#chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span>Chat</span></a>
+  <div class="grp" data-g="training">
+    <button type="button" class="gh" aria-expanded="true" aria-controls="g-training"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Training</span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="gi" id="g-training">
+      <a class="it" href="#kalender"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Kalender</span></a>
+      <a class="it" href="#plan"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg><span>Plan</span></a>
+      <a class="it" href="#anlaesse"><svg viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></svg><span>Anlässe</span></a>
+      <a class="it" href="#aufgaben"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-4M4 15l2 2 3-4M12 8h8M12 16h8"/></svg><span>Aufgaben</span></a>
+    </div>
+  </div>
+  <div class="grp" data-g="auswertung">
+    <button type="button" class="gh" aria-expanded="true" aria-controls="g-auswertung"><svg viewBox="0 0 24 24"><path d="M3 18l5-7 4 4 4-8 5 6"/></svg><span>Auswertung</span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="gi" id="g-auswertung">
+      <a class="it" href="#fitness"><svg viewBox="0 0 24 24"><path d="M3 18l5-7 4 4 4-8 5 6"/></svg><span>Fitness</span></a>
+      <a class="it" href="#ol"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span>OL<span class="not-m">-Auswertung</span></span></a>
+      <a class="it" href="#erholung"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>Erholung</span></a>
+      <a class="it" href="#tagebuch"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6"/></svg><span>Tagebuch</span></a>
+    </div>
+  </div>
+  <div class="grp" data-g="wissen">
+    <button type="button" class="gh" aria-expanded="true" aria-controls="g-wissen"><svg viewBox="0 0 24 24"><path d="M4 5h7v15H4zM13 5h7v15h-7z"/></svg><span>Wissen</span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="gi" id="g-wissen">
+      <a class="it" href="#trocken"><svg viewBox="0 0 24 24"><path d="M4 20l5-14 3 8 2-4 6 10z"/><circle cx="17" cy="6" r="2.5"/></svg><span>Trockentraining</span></a>
+      <a class="it" href="#berg"><svg viewBox="0 0 24 24"><path d="M8 4c5 0 8 3 8 8s-3 8-8 8M16 4c-5 0-8 3-8 8s3 8 8 8"/></svg><span>Bergwissen</span></a>
+      <a class="it sub" href="#berg-knoten"><span>Knotenkunde</span></a>
+      <a class="it sub" href="#berg-wetter"><span>Wetterkunde</span></a>
+      <a class="it sub" href="#berg-situation"><span>Situationskunde</span></a>
+      <a class="it" href="#lawinen"><svg viewBox="0 0 24 24"><path d="M2 20l7-12 4 6 2-3 7 9z"/></svg><span>Lawinen</span></a>
+    </div>
+  </div>
+  <div class="grp" data-g="konto">
+    <button type="button" class="gh" aria-expanded="true" aria-controls="g-konto"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg><span>Konto</span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="gi" id="g-konto">
+      <a class="it" href="#profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg><span>Profil</span></a>
+      <a class="it" href="#einstellungen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Einstellungen</span></a>
+    </div>
+  </div>
 </nav>
 <div class="app">
   <header class="top">
@@ -44,6 +63,7 @@
     <button id="btnGoogle" class="ghost" type="button">Verbinden</button>
     <button id="btnSave" type="button">Speichern</button>
   </header>
+  <nav id="subtabs" class="subnav gsub" aria-label="Unterpunkte" hidden></nav>
   <main id="view" tabindex="-1"><p class="muted">App wird geladen …</p></main>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
