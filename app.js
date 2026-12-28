@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.21.0';
+const VERSION = '2.22.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -599,6 +599,20 @@ function editableText(title, get, set) {
 /* ---------- Gemeinsame Bausteine ---------- */
 function curPhase(d = today()) { return data.phasen.find(p => d >= p.von && d <= p.bis) || data.phasen.find(p => p.von > d); }
 function curWeek(d = today()) { const m = monday(d); return data.wochen.find(w => w.ab === m); }
+/* Wochentyp: fest gewählt (w.typ) oder aus den Soll-Stunden abgeleitet. Deload = Soll mindestens 12 % unter der Vorwoche, Peak = letzte Woche vor einem Deload, sonst Aufbau. */
+const WTYP = ['Aufbau', 'Peak', 'Deload'];
+function weekType(w) {
+  if (!w) return null;
+  if (WTYP.includes(w.typ)) return { typ: w.typ, auto: false };
+  const ph = data.phasen.find(p => w.ab >= monday(p.von) && w.ab <= p.bis), pn = ph ? ph.name : '';
+  if (/taper/i.test(pn)) return { typ: 'Tapering', auto: true };
+  if (/wettkampf/i.test(pn)) return { typ: 'Wettkampf', auto: true };
+  const ws = [...data.wochen].sort((a, b) => (a.ab < b.ab ? -1 : 1)), i = ws.indexOf(w), v = x => (x ? (x.total ?? x.lauf) : null), cur = v(w), prev = v(ws[i - 1]), next = v(ws[i + 1]);
+  if (cur == null) return null;
+  if (prev != null && cur <= prev * .88) return { typ: 'Deload', auto: true };
+  if (next != null && next <= cur * .88) return { typ: 'Peak', auto: true };
+  return { typ: 'Aufbau', auto: true };
+}
 function nextRaces(n = 3, prio) {
   const t = today();
   return data.anlaesse.filter(a => (a.bis || a.von) >= t && (!prio || prio.includes(a.prio))).sort((a, b) => a.von < b.von ? -1 : 1).slice(0, n);
@@ -871,7 +885,8 @@ views.plan = el => {
       const run = mine.filter(a => isRun(a.type)).reduce((x, a) => x + a.moving_time, 0), tot = mine.reduce((x, a) => x + a.moving_time, 0);
       const past = w.ab <= t;
       const inp = (k, step) => { const x = h('input', { type: k === 'bemerkung' ? 'text' : 'number', step, style: 'min-height:34px;padding:4px 6px;font-size:14px', 'aria-label': k + ' Woche ' + w.ab }); x.value = w[k] ?? ''; x.addEventListener('change', () => { w[k] = k === 'bemerkung' ? x.value : (x.value === '' ? null : Number(x.value)); changed(); }); return x; };
-      return h('tr', { class: t >= w.ab && t <= e ? 'now' : null }, h('td', null, fmtDs(w.ab)), h('td', null, w.phase), h('td', { style: 'width:80px' }, inp('lauf', '0.5')), h('td', null, past && icu.ok() ? hrs(run) : ''), h('td', { style: 'width:80px' }, inp('total', '0.5')), h('td', null, past && icu.ok() ? hrs(tot) : ''), h('td', null, inp('bemerkung')));
+      const wt = weekType(w), sel = h('select', { style: 'min-height:34px;padding:4px 6px;font-size:14px', 'aria-label': 'Wochentyp Woche ' + w.ab }, h('option', { value: '' }, 'Automatisch' + (wt && wt.auto ? ' (' + wt.typ + ')' : '')), WTYP.map(x => h('option', { value: x }, x))); sel.value = WTYP.includes(w.typ) ? w.typ : ''; sel.addEventListener('change', () => { if (sel.value) w.typ = sel.value; else delete w.typ; changed(); fillW(act); });
+      return h('tr', { class: t >= w.ab && t <= e ? 'now' : null }, h('td', null, fmtDs(w.ab)), h('td', null, w.phase), h('td', null, sel), h('td', { style: 'width:80px' }, inp('lauf', '0.5')), h('td', null, past && icu.ok() ? hrs(run) : ''), h('td', { style: 'width:80px' }, inp('total', '0.5')), h('td', null, past && icu.ok() ? hrs(tot) : ''), h('td', null, inp('bemerkung')));
     }));
   };
   fillW();
@@ -889,8 +904,8 @@ views.plan = el => {
     h('h1', null, 'Trainingsplan'), tl,
     h('div', { class: 'grid' }, P.map((p, i) => h('div', { class: 'card', style: 'border-top:6px solid ' + cols[i % cols.length] }, h('b', null, p.name), h('div', { class: 'small muted' }, fmtDs(p.von) + ' bis ' + fmtDs(p.bis)), h('p', { class: 'small' }, p.schwerpunkt)))),
     h('div', { class: 'spread' }, h('h2', null, 'Wochen: Soll und Ist'), h('button', { class: 'ghost mini', onclick: () => { const last = data.wochen[data.wochen.length - 1]; data.wochen.push({ ab: last ? addDays(last.ab, 7) : monday(t), phase: last?.phase || '', lauf: null, total: null, bemerkung: '' }); changed(); render(); } }, 'Woche anfügen')),
-    h('p', { class: 'muted small' }, 'Soll in Stunden, direkt änderbar. Ist aus intervals.icu (Laufen = alle Lauf-Aktivitäten).'),
-    h('div', { class: 'card scroll' }, h('table', { class: 'stack' }, h('thead', null, h('tr', null, ['Woche ab', 'Phase', 'Soll Laufen', 'Ist Laufen', 'Soll total', 'Ist total', 'Bemerkung'].map(x => h('th', null, x)))), wtab)),
+    h('p', { class: 'muted small' }, 'Soll in Stunden, direkt änderbar. Ist aus intervals.icu (Laufen = alle Lauf-Aktivitäten). Typ «Automatisch» leitet Aufbau, Peak und Deload aus den Soll-Stunden ab: Deload ab 12 % weniger als in der Vorwoche, Peak ist die Woche davor.'),
+    h('div', { class: 'card scroll' }, h('table', { class: 'stack' }, h('thead', null, h('tr', null, ['Woche ab', 'Phase', 'Typ', 'Soll Laufen', 'Ist Laufen', 'Soll total', 'Ist total', 'Bemerkung'].map(x => h('th', null, x)))), wtab)),
     h('div', { class: 'spread' }, h('h2', null, 'Planabschnitte'), h('button', { class: 'ghost mini', onclick: async () => { const v = await form('Neuer Abschnitt', [{ k: 'titel', l: 'Titel', full: true }]); if (v && v.titel) { data.plan.push({ titel: v.titel, text: '' }); changed(); drawSecs(); } } }, 'Abschnitt hinzufügen')),
     secs);
   if (icu.ok() && data.wochen.length) icu.get('activities', data.wochen[0].ab, t).then(fillW).catch(e => toast(e.message));
@@ -1166,7 +1181,7 @@ setInterval(async () => {
   polling = false;
 }, 20000);
 
-window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, steps, stepItems, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, nextRaces, TEMPLATES, VERSION, PRIO, prioInfo, taperAt };
+window.TA = { h, s, $, rc, get data() { return data; }, changed, icu, store, LS, toast, ask, form, md, steps, stepItems, views, render, fmtD, fmtDs, fmtT, parseT, today, addDays, monday, daysBetween, iso, parseD, uid, hrs, isRun, olCalc, olStats, sparkline, noIcu, catchView, planWorkout, curPhase, curWeek, weekType, WTYP, nextRaces, TEMPLATES, VERSION, PRIO, prioInfo, taperAt };
 
 /* Spaltentitel fuer die gestapelte Tabellenansicht auf schmalen Bildschirmen */
 function labelCells(root) {

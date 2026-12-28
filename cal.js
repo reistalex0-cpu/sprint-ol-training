@@ -93,7 +93,7 @@ function assess(a, force) {
       T.garmin ? T.garmin.activityText(a) : '',
       gdet,
       plan ? 'GEPLANT WAR: ' + [plan.name, sportName(plan.type), dur(plan.moving_time) ? 'Soll-Dauer ' + dur(plan.moving_time) + ' (Ist ' + dev(a.moving_time, plan.moving_time) + ')' : '', plan.icu_training_load ? 'Soll-Load ' + plan.icu_training_load + ' (Ist ' + dev(a.icu_training_load, plan.icu_training_load) + ')' : ''].filter(Boolean).join(', ') + (plan.description ? '\nBeschreibung Plan: ' + String(plan.description).slice(0, 900) : '') : 'GEPLANT WAR: keine zugeordnete geplante Einheit.',
-      'UMFELD: ' + [ph ? 'Phase ' + ph.name + (ph.schwerpunkt ? ' (' + ph.schwerpunkt + ')' : '') : '', wk ? 'Wochenziel ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total' : '', w ? 'Fitness ' + num(w.ctl) + ', Ermüdung ' + num(w.atl) + ', Form ' + num(w.ctl - w.atl) : '', race ? 'Hauptziel ' + race.name + ' in ' + Math.max(0, daysBetween(day, race.von)) + ' Tagen' : '', d.werte?.schwellePuls ? 'Schwellenpuls ' + d.werte.schwellePuls : '', d.werte?.hfMax ? 'HFmax ' + d.werte.hfMax : ''].filter(Boolean).join('; '),
+      'UMFELD: ' + [ph ? 'Phase ' + ph.name + (ph.schwerpunkt ? ' (' + ph.schwerpunkt + ')' : '') : '', wk ? 'Wochenziel ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total' + (T.weekType(wk) ? ', Wochentyp ' + T.weekType(wk).typ : '') : '', w ? 'Fitness ' + num(w.ctl) + ', Ermüdung ' + num(w.atl) + ', Form ' + num(w.ctl - w.atl) : '', race ? 'Hauptziel ' + race.name + ' in ' + Math.max(0, daysBetween(day, race.von)) + ' Tagen' : '', d.werte?.schwellePuls ? 'Schwellenpuls ' + d.werte.schwellePuls : '', d.werte?.hfMax ? 'HFmax ' + d.werte.hfMax : ''].filter(Boolean).join('; '),
       T.garmin ? T.garmin.summary(addDays(day, 1) <= today() ? addDays(day, 1) : day, 4) : '',
       'LETZTE 7 TAGE DAVOR:\n' + (ac.filter(x => x.type && x.id !== a.id).map(line).join('\n') || 'keine Einheiten')].filter(Boolean).join('\n');
     const out = await T.chat.kurz(text);
@@ -343,13 +343,16 @@ views.heute = el => {
   const race = T.nextRaces(1, ['A'])[0] || T.nextRaces(1)[0];
   const ph = T.curPhase(), wk = T.curWeek(), tp0 = T.taperAt(t);
   const dRace = race ? Math.max(0, daysBetween(t, race.von)) : null;
+  const wt = T.weekType(wk), wkNr = ph && t >= ph.von && t <= ph.bis ? { n: Math.floor(daysBetween(T.monday(ph.von), T.monday(t)) / 7) + 1, von: Math.floor(daysBetween(T.monday(ph.von), T.monday(ph.bis)) / 7) + 1 } : null;
   const tile = (lab, pill, ...k) => h('section', { class: 'card tile' }, h('div', { class: 'spread' }, h('span', { class: 'lab' }, lab), pill ? h('span', { class: 'pill' }, pill) : null), k);
   const row = (l, v, sub) => v === '' || v == null ? null : h('div', { class: 'trow' }, h('div', null, l, sub ? h('div', { class: 'small muted' }, sub) : null), h('b', null, v));
 
   /* Kopf: Tagesfazit in einem Satz */
   const line1 = h('span', null, 'Trainingsportal.'), sub = h('p', { class: 'muted hero-s' }, icu.ok() ? 'Werte werden geladen …' : 'intervals.icu ist noch nicht verbunden.');
   const hero = h('header', { class: 'hero' },
-    h('div', { class: 'eyebrow' }, [T.parseD(t).toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' }), ph ? 'Phase ' + ph.name : '', tp0 ? (tp0.reduziert ? 'Tapering reduziert' : 'Tapering') + ' für ' + tp0.anlass.name : ''].filter(Boolean).join(' · ')),
+    h('div', { class: 'eyebrow chips' }, h('span', { class: 'chip' }, T.parseD(t).toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' })), ph ? h('span', { class: 'chip' }, 'Phase ' + ph.name) : null,
+      wt ? h('span', { class: 'chip wt wt-' + wt.typ.toLowerCase(), title: wt.auto ? 'Aus den Soll-Stunden im Trainingsplan abgeleitet. Unter Plan fest wählbar.' : 'Im Trainingsplan fest gewählt.' }, (wkNr ? 'Woche ' + wkNr.n + ' von ' + wkNr.von + ' · ' : '') + (/^(Aufbau|Peak|Deload)$/.test(wt.typ) ? wt.typ + 'woche' : wt.typ)) : null,
+      tp0 ? h('span', { class: 'chip' }, (tp0.reduziert ? 'Tapering reduziert' : 'Tapering') + ' für ' + tp0.anlass.name) : null),
     h('h1', { class: 'hero-t' }, line1, h('br'), race ? (dRace ? 'Noch ' + dRace + (dRace === 1 ? ' Tag' : ' Tage') + ' bis ' + race.name + '.' : race.name + ' ist heute.') : 'Kein Anlass geplant.'), sub);
 
   const formBox = tile('Form', null, h('p', { class: 'muted small' }, icu.ok() ? 'Lade …' : 'Braucht die Verbindung zu intervals.icu.'));
@@ -550,7 +553,7 @@ views.kalender = el => {
         load ? h('div', null, 'Load ' + Math.round(load)) : null,
         planT ? h('div', { class: 'muted' }, 'geplant ' + dur(planT)) : null,
         soll && (soll.total || soll.lauf) ? h('div', { class: 'muted' }, 'Soll ' + (soll.total ?? '-') + ' h, Lauf ' + (soll.lauf ?? '-') + ' h') : null,
-        soll?.phase ? h('div', { class: 'muted' }, 'Phase ' + soll.phase) : null,
+        soll?.phase ? h('div', { class: 'muted' }, 'Phase ' + soll.phase + (T.weekType(soll) ? ' · ' + T.weekType(soll).typ : '')) : null,
         wlE ? h('div', { style: 'margin-top:3px' }, h('span', { style: 'color:var(--ctl)' }, 'Fit ' + num(wlE.ctl)), ' ', h('span', { style: 'color:' + (formColor(wlE.ctl - wlE.atl) || 'var(--form)') }, 'Form ' + num(wlE.ctl - wlE.atl))) : null));
       for (let i = 0; i < 7; i++) {
         const day = addDays(ws, i), items = [];
