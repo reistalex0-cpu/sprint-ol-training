@@ -4,7 +4,7 @@
    Trainingsdaten: intervals.icu API v1 mit persoenlichem API-Schluessel. */
 'use strict';
 {
-const VERSION = '2.25.0';
+const VERSION = '2.26.0';
 const FILE = 'trainingsapp-daten.json';
 /* Schutz vor Einbettung in fremde Seiten (Clickjacking) */
 if (window.top !== window.self) { document.documentElement.hidden = true; throw new Error('Einbettung nicht erlaubt'); }
@@ -1138,7 +1138,7 @@ views.einstellungen = el => {
       h('p', { class: 'small muted' }, 'Stand der Daten: ' + new Date(data.aktualisiert).toLocaleString('de-CH') + '. App-Version ' + VERSION + '.')));
 };
 
-views.mehr = el => rc(el, h('h1', null, 'Mehr'), h('div', { class: 'card' }, h('ul', { class: 'list morelist' }, [...document.querySelectorAll('#tabs a.more')].map(a => h('li', null, h('a', { href: a.getAttribute('href') }, a.textContent))))));
+views.mehr = el => rc(el, h('h1', null, 'Mehr'), h('div', { class: 'card' }, h('ul', { class: 'list morelist' }, [...document.querySelectorAll('#tabs a.more')].map(a => h('li', { class: a.classList.contains('sub') ? 'subli' : null }, h('a', { href: a.getAttribute('href') }, a.textContent))))));
 
 /* ---------- Router ---------- */
 function render() {
@@ -1148,11 +1148,13 @@ function render() {
   if (hsh.startsWith('ol-')) { name = 'olEdit'; arg = hsh.slice(3); }
   if (hsh.startsWith('akt-')) { name = 'aktivitaet'; arg = hsh.slice(4); }
   if (hsh.startsWith('plan-')) { name = 'einheit'; arg = hsh.slice(5); }
+  if (hsh.startsWith('berg-')) { name = 'berg'; arg = hsh.slice(5); }
   if (!views[name]) name = 'heute';
   const moreTab = ['plan', 'anlaesse', 'tagebuch', 'aufgaben', 'profil', 'lawinen', 'erholung', 'trocken', 'berg', 'einstellungen', 'mehr'].includes(name);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + ({ olEdit: 'ol', aktivitaet: 'kalender', einheit: 'kalender' }[name] || name)) || a.removeAttribute('aria-current'));
   document.querySelectorAll('#tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   $('#tabs a[href="#mehr"]').classList.toggle('on', moreTab);
+  $('#tabs').classList.toggle('auf-berg', name === 'berg'); document.querySelectorAll('#tabs a.sub').forEach(s => s.classList.toggle('akt', s.getAttribute('href') === '#' + hsh || (hsh === 'berg' && s.getAttribute('href') === '#berg-uebersicht')));
   try { views[name](v, arg); } catch (e) { console.error(e); rc(v, h('div', { class: 'empty' }, 'Fehler in der Ansicht: ' + e.message)); }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });

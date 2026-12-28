@@ -1,57 +1,135 @@
-/* Knotenzeichnungen fürs Bergwissen: Seilverlauf in Legereihenfolge, gezeichnet auf Canvas.
-   Jeder Strich hat eine Ebene z (0 = hinter dem Balken, höher = weiter vorne) und einen Startpunkt s0 auf der Gesamtlänge. */
+/* Knotenzeichnungen fürs Bergwissen: Seilverlauf als Schrittfolge mit Hand, gezeichnet auf Canvas (300 x 200).
+   Jeder Strich hat eine Ebene z (0 = hinter Karabiner oder Seil, höher = weiter vorne), einen Start s0 und optional ein Ende e0. */
 (function (root) {
   const cr = (P, n = 24) => { const out = []; for (let i = 0; i < P.length - 1; i++) { const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const t = k / n, t2 = t * t, t3 = t2 * t, f = a => .5 * (2 * p1[a] + (-p0[a] + p2[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t2 + (-p0[a] + 3 * p1[a] - 3 * p2[a] + p3[a]) * t3); out.push([f(0), f(1)]); } } out.push(P[P.length - 1]); return out; };
   const lens = S => { const L = [0]; for (let i = 1; i < S.length; i++) L.push(L[i - 1] + Math.hypot(S[i][0] - S[i - 1][0], S[i][1] - S[i - 1][1])); return L; };
   const crossings = S => { const X = []; for (let i = 0; i < S.length - 1; i++) for (let j = i + 3; j < S.length - 1; j++) { const a = S[i], b = S[i + 1], c = S[j], d = S[j + 1], den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]); if (!den) continue; const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den, u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den; if (t >= 0 && t < 1 && u >= 0 && u < 1) X.push([i + t, j + u]); } return X; };
   const cut = (S, L, a, b) => { const out = []; for (let i = 0; i < S.length; i++) if (L[i] >= a && L[i] <= b) out.push(S[i]); return out; };
-  /* Freier Knoten: Kurve, an jeder Kreuzung abwechselnd oben und unten (erster Durchgang laut «first») */
-  function frei(P, first) {
+  /* Freier Knoten: eine Kurve, an jeder Kreuzung abwechselnd oben und unten (erster Durchgang laut «first»). schritte: [[Anteil, Text], ...] */
+  function frei(P, first, schritte, fertig) {
     const S = cr(P), L = lens(S), X = crossings(S), at = v => { const i = Math.floor(v); return L[i] + (v - i) * (L[i + 1] - L[i]); };
     const vis = []; X.forEach((x, k) => { vis.push({ s: at(x[0]), k }); vis.push({ s: at(x[1]), k }); }); vis.sort((a, b) => a.s - b.s);
     const strokes = [{ p: S, z: 1, s0: 0 }]; let over = first === 'O', okAlt = true; const seen = {};
     for (const v of vis) { if (seen[v.k] != null && seen[v.k] === over) okAlt = false; seen[v.k] = over; if (over) strokes.push({ p: cut(S, L, v.s - 13, v.s + 13), z: 2, s0: Math.max(0, v.s - 13) }); over = !over; }
-    return { strokes, n: X.length, code: vis.map(v => v.k + 1).join(' '), okAlt };
+    const tot = L[L.length - 1];
+    return { strokes, n: X.length, code: vis.map(v => v.k + 1).join(' '), okAlt, tot, schritte: (schritte || []).map(([a, t]) => [a * tot, t]), fertig };
   }
   const seg = (z, ...P) => ({ z, p: P.length > 2 ? cr(P, 10) : P });
-  function kette(list, balken, mehr) { let s = 0; const strokes = list.map(o => { const L = lens(o.p), r = { p: o.p, z: o.z, s0: s }; s += L[L.length - 1]; return r; }); return Object.assign({ strokes, balken, lagen: true }, mehr); }
+  const st = (t, o, mehr) => Object.assign(o, { t }, mehr);
+  /* Schrittfolge: Einträge nacheinander, ein Array als Eintrag läuft gleichzeitig. t = Text zum Schritt, bis = Index des Eintrags, bei dessen Beginn der Strich verschwindet, fuehr = nur Führungslinie für die Hand */
+  function kette(list, fix, mehr) {
+    let s = 0; const strokes = [], start = [], schritte = [];
+    list.forEach((it, i) => { const g = Array.isArray(it) ? it : [it]; start[i] = s; let len = 0; for (const o of g) { const L = lens(o.p); strokes.push({ p: o.p, z: o.z, s0: s, bis: o.bis, fuehr: o.fuehr }); len = Math.max(len, L[L.length - 1]); if (o.t) schritte.push([s, o.t]); } s += len; });
+    for (const r of strokes) if (r.bis != null) r.e0 = start[r.bis];
+    return Object.assign({ strokes, lagen: true, tot: s, schritte }, fix, mehr);
+  }
   /* Eine durchgehende Kurve, an Stützpunkten in Stücke mit eigener Ebene zerlegt: teile(P, [bisIndex, z], ...) */
   const teile = (P, ...St) => { const n = 12, S = cr(P, n); let a = 0; return St.map(([b, z]) => { const r = { z, p: S.slice(a * n, b * n + 1) }; a = b; return r; }); };
+  const KAR = { kar: true }, SEIL = { balken: [138, 6, 24, 188] };
   const KNOTEN = {
-    halbmastwurf: { name: 'Halbmastwurf (HMS)', video: 'https://youtu.be/sQ8-QSjjF5U', text: 'Bremsschlinge im HMS-Karabiner, hier als Karabinerschenkel gezeichnet. Das Seil läuft einmal über den Schenkel, vorne um das Lastseil herum und in Gegenrichtung nochmals über den Schenkel. Zum Sichern im Vor- und Nachstieg und zum Ablassen.',
-      bau: () => kette([seg(1, [118, 192], [118, 80]), seg(0, [118, 80], [98, 111]), seg(3, [98, 111], [104, 127], [128, 133], [150, 126], [158, 111]), seg(0, [158, 111], [178, 80]), seg(1, [178, 80], [196, 192])], [20, 80, 260, 30], { marken: [[78, 186, 'Lastseil'], [246, 186, 'Bremsseil'], [262, 70, 'Karabiner']] }) },
-    sackstich: { name: 'Sackstich', video: 'https://www.youtube.com/watch?v=83uF-b3HKIo', text: 'Grundform im einfachen Strang. Zum Verbinden zweier Seilenden (Abseilen) liegen beide Stränge parallel und werden gemeinsam gleich gelegt, mit langen Enden und sauber festgezogen.', bau: () => frei([[15, 120], [70, 122], [130, 118], [185, 95], [200, 60], [175, 32], [140, 40], [125, 75], [140, 115], [175, 150], [215, 140], [225, 105], [205, 78], [170, 70], [130, 78], [90, 60], [40, 40]], 'O') },
-    achter: { name: 'Achterknoten', video: 'https://www.youtube.com/watch?v=bG-HAIK342g', text: 'Grundform, locker gelegt. Zum Anseilen wird das Seilende durch die Anseilschlaufen geführt und folgt dem Knoten parallel zurück (gesteckter Achter).', bau: () => frei([[10, 100], [60, 100], [100, 100], [140, 100], [185, 98], [205, 70], [185, 42], [120, 34], [70, 45], [58, 75], [60, 100], [62, 130], [78, 152], [100, 156], [124, 150], [138, 128], [140, 100], [138, 78], [120, 66], [104, 78], [100, 100], [100, 130], [100, 156], [100, 195]], 'O') },
-    mastwurf: { name: 'Mastwurf', video: 'https://www.youtube.com/watch?v=s8xcZzWsdUY', text: 'Zwei gleich gelegte Schlingen. Beide Seilstränge laufen unter dem schrägen Strang durch und verlassen den Knoten in entgegengesetzter Richtung. Am Stand im Verschlusskarabiner.', bau: () => kette([seg(1, [120, 185], [120, 80]), seg(0, [120, 80], [110, 110]), seg(3, [110, 110], [185, 80]), seg(0, [185, 80], [165, 110]), seg(1, [165, 110], [165, 15])], [20, 80, 260, 30]) },
-    ankerstich: { name: 'Ankerstich', video: 'https://www.youtube.com/watch?v=FhIgziJCm20', text: 'Die Schlinge wird um den Fixpunkt gelegt, beide Stränge laufen durch die Bucht. Zug gleichmässig auf beide Stränge.', bau: () => kette([seg(1, [140, 185], [140, 110]), seg(0, [140, 110], [115, 80]), seg(3, [115, 80], [115, 118], [122, 132], [150, 135], [178, 132], [185, 118], [185, 80]), seg(0, [185, 80], [160, 110]), seg(1, [160, 110], [160, 185])], [20, 80, 260, 30]) }
-,
-    prusik: { name: 'Prusikknoten', video: 'https://www.youtube.com/watch?v=H-62E9BKRaU', text: 'Klemmknoten aus Reepschnur (5 bis 6 mm), gezeichnet ist der Verlauf eines Strangs der Schlinge. Zwei bis drei Wicklungen je Seite, die Brücke liegt aussen über beiden Strängen. Klemmt unter Last, entlastet verschiebbar. Beim Abseilen als Selbstsicherung um beide Seilstränge.',
-      bau: () => kette([seg(1, [292, 88], [182, 88], [162, 88]), seg(1, [162, 88], [138, 80]), seg(0, [138, 80], [162, 70]), seg(1, [162, 70], [138, 62]), seg(0, [138, 62], [162, 52]), seg(3, [162, 52], [176, 54], [184, 70], [185, 100], [184, 130], [176, 146], [162, 148]), seg(0, [162, 148], [138, 138]), seg(1, [138, 138], [162, 130]), seg(0, [162, 130], [138, 120]), seg(1, [138, 120], [162, 112]), seg(1, [162, 112], [182, 112], [292, 112])], [138, 6, 24, 188], { marken: [[240, 76, 'zum Gurt'], [112, 24, 'Seil']] }) },
-    klemmknoten: { name: 'Bandschlingen-Klemmknoten', text: 'Alternative zum Prusik für Bandmaterial, die doppelt liegende Schlinge ist als ein Band gezeichnet. Das kurze Auge bleibt oben, die Schlinge wird nach unten um das Seil gewickelt, das lange Ende läuft durch das Auge. Hält nur in Zugrichtung des langen Endes, in die Gegenrichtung lässt er sich verschieben.',
-      bau: () => kette([seg(0, [207, 112], [216, 128], [212, 146], [203, 152]), seg(3, [203, 152], [194, 142], [196, 124], [207, 112]), seg(3, [207, 112], [198, 90], [182, 66], [162, 50]), seg(0, [162, 50], [138, 60]), seg(1, [138, 60], [162, 70]), seg(0, [162, 70], [138, 80]), seg(1, [138, 80], [162, 90]), seg(0, [162, 90], [138, 100]), seg(1, [138, 100], [162, 110]), seg(0, [162, 110], [138, 120]), seg(1, [138, 120], [162, 128], [204, 133], [250, 142], [292, 152])], [138, 6, 24, 188], { marken: [[238, 112, 'Auge'], [262, 170, 'Zug'], [112, 24, 'Seil']] }) },
-    weichesauge: { name: 'Weiches Auge (doppelter Bulin)', video: 'https://www.youtube.com/watch?v=Z-5dAdMcJfs', text: 'Zentralpunkt am Standplatz aus einer 120 cm Bandschlinge, die doppelt liegt und als ein Band gezeichnet ist. Kleine Schlaufe legen, die Bucht von unten durchführen, über das ganze Auge stülpen und oberhalb der Schlaufe anlegen. Zieht sich unter Last nicht zu.',
-      bau: () => kette(teile([[150, 4], [150, 40], [150, 96], [136, 116], [108, 114], [96, 90], [112, 68], [150, 70], [176, 80], [188, 104], [190, 130], [196, 152], [184, 180], [150, 192], [118, 182], [104, 160], [112, 136], [122, 116], [126, 92], [126, 70], [126, 52], [130, 40], [146, 52], [170, 42], [168, 22], [148, 14], [128, 24], [130, 40]], [2, 1], [5, 3], [8, 2], [18, 1], [21, 3], [23, 3], [27, 0]), null, { marken: [[226, 14, 'zu den Fixpunkten'], [244, 186, 'Zentralpunkt']] }) }
+    halbmastwurf: { name: 'Halbmastwurf (HMS)', video: 'https://youtu.be/sQ8-QSjjF5U', seiten: true, text: 'Bremsschlinge im HMS-Karabiner zum Sichern im Vor- und Nachstieg und zum Ablassen. Das Seil läuft über den Karabiner, vorne um das Lastseil herum und in Gegenrichtung nochmals über den Karabiner. Das Bremsseil liegt auf der Seite des Karabinerrückens, nie über dem Verschluss. Darum den Karabiner je nach Bremshand anders einhängen.',
+      bau: () => kette([
+        st('Seil einhängen: Das Lastseil läuft vorne hoch und über den Karabiner.', seg(1, [118, 194], [118, 82])),
+        st('Das Bremsseil hängt hinten herunter.', seg(0, [118, 82], [102, 108])),
+        Object.assign(seg(0, [102, 108], [98, 150], [96, 194]), { bis: 3 }),
+        st('Bremsseil fassen und vorne um das Lastseil führen.', seg(3, [102, 108], [106, 126], [130, 134], [154, 126], [160, 108])),
+        st('Die Schlaufe von hinten nochmals in den Karabiner einhängen.', seg(0, [160, 108], [178, 82])),
+        st('Das Bremsseil läuft vorne herunter, auf der Seite des Karabinerrückens.', seg(1, [178, 82], [186, 130], [192, 194]))
+      ], KAR, { marken: [[84, 190, 'Lastseil'], [238, 190, 'Bremsseil'], [38, 16, 'Verschluss'], [270, 20, 'Rücken']], fertig: 'Fertig. Verschluss zuschrauben. Die Bremshand bleibt immer am Bremsseil.' }) },
+    mastwurf: { name: 'Mastwurf', video: 'https://www.youtube.com/watch?v=s8xcZzWsdUY', text: 'Zur Selbstsicherung am Stand im Verschlusskarabiner. Zwei gleich gerichtete Schlingen, beide Stränge laufen unter dem schrägen Strang durch. Länge einstellen: Mittelsteg aufziehen und Seil verschieben.',
+      bau: () => kette([
+        st('Seil von vorne über den Karabiner legen.', seg(1, [122, 194], [122, 82])),
+        st('Hinten herunterführen.', seg(0, [122, 82], [108, 108])),
+        st('Vorne schräg über den ersten Strang kreuzen.', seg(3, [108, 108], [184, 82])),
+        st('Wieder hinten herunterführen.', seg(0, [184, 82], [166, 108])),
+        st('Vorne unter dem schrägen Strang durchstecken.', seg(1, [166, 108], [166, 82])),
+        st('Der zweite Strang läuft über den Karabiner und hängt hinten herunter.', seg(0, [166, 82], [172, 108], [176, 194]))
+      ], KAR, { marken: [[38, 16, 'Verschluss']], fertig: 'Fertig. Beide Stränge festziehen, Verschluss zuschrauben.' }) },
+    achter: { name: 'Achterknoten', video: 'https://www.youtube.com/watch?v=bG-HAIK342g', text: 'Grundform, locker gelegt. Zum Anseilen wird das Seilende durch die Anseilschlaufen geführt und folgt dem Knoten parallel zurück (gesteckter Achter). Zum Schluss an allen Strängen festziehen und kontrollieren.',
+      bau: () => frei([[10, 100], [60, 100], [100, 100], [140, 100], [185, 98], [205, 70], [185, 42], [120, 34], [70, 45], [58, 75], [60, 100], [62, 130], [78, 152], [100, 156], [124, 150], [138, 128], [140, 100], [138, 78], [120, 66], [104, 78], [100, 100], [100, 130], [100, 156], [100, 195]], 'O', [[0, 'Seilende zu einer Bucht zurücklegen.'], [.42, 'Das Ende einmal ganz um das feste Seil herumführen.'], [.8, 'Das Ende durch die Bucht stecken.']], 'Fertig. Die Form der Acht ist erkennbar, alle Stränge festziehen.') },
+    sackstich: { name: 'Sackstich', video: 'https://www.youtube.com/watch?v=83uF-b3HKIo', text: 'Grundform im einfachen Strang. Zum Verbinden zweier Seilenden (Abseilen) liegen beide Stränge parallel und werden gemeinsam gleich gelegt, mit langen Enden und sauber festgezogen.',
+      bau: () => frei([[15, 120], [70, 122], [130, 118], [185, 95], [200, 60], [175, 32], [140, 40], [125, 75], [140, 115], [175, 150], [215, 140], [225, 105], [205, 78], [170, 70], [130, 78], [90, 60], [40, 40]], 'O', [[0, 'Mit dem Seilende eine Schlaufe legen.'], [.55, 'Das Ende durch die Schlaufe führen.']], 'Fertig. Festziehen, das Ende bleibt lang.') },
+    ankerstich: { name: 'Ankerstich', video: 'https://www.youtube.com/watch?v=FhIgziJCm20', text: 'Schnelle Verbindung von Bandschlingen, zum Fixieren einer Schlinge am Baum oder der Selbstsicherungsschlinge am Gurt und im Karabiner. Empfindlich, wenn er unter Last am Fels aufliegt und scheuert.',
+      bau: () => kette([
+        st('Die Bucht der Schlinge über den Karabiner legen.', seg(3, [118, 82], [118, 122], [126, 138], [150, 142], [174, 138], [182, 122], [182, 82])),
+        [st('Beide Stränge laufen hinter dem Karabiner herunter.', seg(0, [118, 82], [140, 108])), seg(0, [182, 82], [160, 108])],
+        [st('Den Rest der Schlinge durch die Bucht ziehen.', seg(1, [140, 108], [140, 194])), seg(1, [160, 108], [160, 194])]
+      ], KAR, { marken: [[38, 16, 'Verschluss']], fertig: 'Fertig. Zug gleichmässig auf beide Stränge.' }) },
+    prusik: { name: 'Prusikknoten', video: 'https://www.youtube.com/watch?v=H-62E9BKRaU', text: 'Klemmknoten aus Reepschnur (5 bis 6 mm), abhängig von der Seildicke zwei bis drei Wicklungen. Klemmt unter Last, entlastet verschiebbar. Beim Abseilen als Selbstsicherung um beide Seilstränge. Gezeichnet ist je ein Strang der Schlinge oberhalb und unterhalb der Brücke.',
+      bau: () => kette([
+        st('Die Bucht der Reepschnur ans Seil legen. Sie bildet die Brücke.', seg(3, [162, 52], [176, 54], [184, 70], [185, 100], [184, 130], [176, 146], [162, 148])),
+        [st('Das Knotenende hinter dem Seil herum führen.', seg(0, [162, 52], [138, 62])), seg(0, [162, 148], [138, 138])],
+        [st('Vorne zurück und durch die Bucht.', seg(1, [138, 62], [162, 70])), seg(1, [138, 138], [162, 130])],
+        [st('Zweite Wicklung innerhalb der ersten anlegen.', seg(0, [162, 70], [138, 80])), seg(0, [162, 130], [138, 120])],
+        [seg(1, [138, 80], [162, 88]), seg(1, [138, 120], [162, 112])],
+        [st('Beide Stränge laufen unter der Brücke heraus.', seg(1, [162, 88], [292, 88])), seg(1, [162, 112], [292, 112])]
+      ], SEIL, { marken: [[240, 76, 'zum Gurt'], [112, 24, 'Seil']], fertig: 'Fertig. Wicklungen sauber ordnen, festziehen und Klemmwirkung prüfen.' }) },
+    klemmknoten: { name: 'Bandschlingen-Klemmknoten', text: 'Alternative zum Prusik für Bandmaterial, auch schmale Schlingen klemmen so gut. Die doppelt liegende Schlinge ist als ein Band gezeichnet. Hält nur in Zugrichtung des langen Endes, in die Gegenrichtung lässt er sich verschieben.',
+      bau: () => kette([
+        st('Das kurze Auge der Schlinge bleibt frei.', seg(0, [207, 112], [216, 128], [212, 146], [203, 152])), seg(3, [203, 152], [194, 142], [196, 124], [207, 112]),
+        st('Die Schlinge oben ans Seil legen.', seg(3, [207, 112], [198, 90], [182, 66], [162, 50])),
+        st('Nach unten um das Seil wickeln, drei bis vier Wicklungen.', seg(0, [162, 50], [138, 60])), seg(1, [138, 60], [162, 70]), seg(0, [162, 70], [138, 80]), seg(1, [138, 80], [162, 90]), seg(0, [162, 90], [138, 100]), seg(1, [138, 100], [162, 110]), seg(0, [162, 110], [138, 120]),
+        st('Das lange Ende durch das Auge führen.', seg(1, [138, 120], [162, 128], [204, 133], [250, 142], [292, 152]))
+      ], SEIL, { marken: [[238, 112, 'Auge'], [262, 170, 'Zug'], [112, 24, 'Seil']], fertig: 'Fertig. Zug am langen Ende, Klemmwirkung prüfen.' }) },
+    weichesauge: { name: 'Weiches Auge (doppelter Bulin)', video: 'https://www.youtube.com/watch?v=Z-5dAdMcJfs', text: 'Zentralpunkt am Standplatz aus einer 120 cm Bandschlinge, vor der Tour vorbereitet. Die Schlinge liegt doppelt und ist als ein Band gezeichnet. Hohe Festigkeit, belastet das Band wenig und zieht sich unter Last nicht zu.',
+      bau: () => { const T = teile([[150, 4], [150, 40], [150, 96], [136, 116], [108, 114], [96, 90], [112, 68], [150, 70], [176, 80], [188, 104], [190, 130], [196, 152], [184, 180], [150, 192], [118, 182], [104, 160], [112, 136], [122, 116], [126, 92], [126, 70], [126, 52], [130, 40], [146, 52], [170, 42], [168, 22], [148, 14], [128, 24], [130, 40]], [2, 1], [5, 3], [8, 2], [16, 1], [18, 1], [21, 3], [23, 3], [27, 0]);
+        return kette([
+          st('Die Bandschlinge doppelt nehmen.', T[0]),
+          st('Eine kleine Schlaufe legen, der weiterführende Teil liegt oben.', T[1]), T[2],
+          st('Das Auge in der gewünschten Grösse bilden.', T[3]),
+          st('Die Bucht von unten durch die kleine Schlaufe führen.', T[4]), T[5],
+          Object.assign(seg(3, [130, 40], [120, 26], [104, 22], [96, 34], [108, 46], [130, 40]), { bis: 8 }),
+          st('Die Bucht öffnen und über das ganze Auge stülpen.', seg(5, [104, 30], [72, 78], [76, 150], [110, 190], [150, 197], [192, 186], [214, 140], [206, 82], [180, 44], [156, 30]), { fuehr: true }),
+          st('Die Bucht oberhalb der kleinen Schlaufe um die Stränge legen.', T[6]), T[7]
+        ], null, { marken: [[226, 14, 'zu den Fixpunkten'], [244, 186, 'Zentralpunkt']], fertig: 'Fertig. Festziehen. In das Auge kommen die Karabiner für Selbst- und Partnersicherung.' }); } }
   };
-  /* Zeichnen bis zum Anteil f (0 bis 1) */
-  function zeichne(cv, K, f) {
-    const ctx = cv.getContext('2d'), k = cv.width / 300; ctx.setTransform(k, 0, 0, k, 0, 0); ctx.clearRect(0, 0, 300, 200); ctx.lineCap = ctx.lineJoin = 'round';
-    let tot = 0; const info = K.strokes.map(s => { const L = lens(s.p); tot = Math.max(tot, s.z > 1 && !K.lagen ? 0 : s.s0 + L[L.length - 1]); return L; }), pos = f * tot;
-    const order = K.strokes.map((s, i) => i).sort((a, b) => K.strokes[a].z - K.strokes[b].z || a - b); let pole = !K.balken;
+  /* Zeichnen bis zum Anteil f (0 bis 1). opt.spiegel = seitenverkehrt. Gibt den Text zum aktuellen Schritt zurück. */
+  function zeichne(cv, K, f, opt) {
+    const ctx = cv.getContext('2d'), k = cv.width / 300, sp = opt && opt.spiegel; ctx.setTransform(k, 0, 0, k, 0, 0); ctx.clearRect(0, 0, 300, 200); ctx.lineCap = ctx.lineJoin = 'round'; ctx.setLineDash([]);
+    if (sp) { ctx.translate(300, 0); ctx.scale(-1, 1); }
+    const tot = K.tot, pos = f * tot, info = K.strokes.map(s => lens(s.p));
+    const order = K.strokes.map((s, i) => i).sort((a, b) => K.strokes[a].z - K.strokes[b].z || a - b); let fix = !(K.kar || K.balken);
+    const fixZ = () => { fix = true; if (K.kar) karabiner(ctx); else balken(ctx, K.balken); };
+    const punkt = (s, L, vis) => { let j = 1; while (j < L.length - 1 && L[j] < vis) j++; const t = Math.max(0, Math.min(1, (vis - L[j - 1]) / (L[j] - L[j - 1] || 1))); return [s.p[j - 1][0] + (s.p[j][0] - s.p[j - 1][0]) * t, s.p[j - 1][1] + (s.p[j][1] - s.p[j - 1][1]) * t, Math.atan2(s.p[j][1] - s.p[j - 1][1], s.p[j][0] - s.p[j - 1][0])]; };
+    const tips = [];
     for (const i of order) {
-      const s = K.strokes[i], L = info[i], vis = pos - s.s0;
-      if (!pole && s.z > 0) { pole = true; balken(ctx, K.balken); }
-      if (vis <= 0) continue;
+      const s = K.strokes[i], L = info[i], len = L[L.length - 1], vis = pos - s.s0;
+      if (!fix && s.z > 0) fixZ();
+      if (vis <= 0 || (s.e0 != null && pos >= s.e0)) continue;
+      const aktiv = f < 1 && vis < len && (K.lagen || s.z === 1); if (aktiv && s.e0 == null) tips.push(punkt(s, L, vis));
       const path = () => { ctx.beginPath(); ctx.moveTo(s.p[0][0], s.p[0][1]); for (let j = 1; j < s.p.length; j++) { if (L[j] <= vis) ctx.lineTo(s.p[j][0], s.p[j][1]); else { const t = (vis - L[j - 1]) / (L[j] - L[j - 1]); ctx.lineTo(s.p[j - 1][0] + (s.p[j][0] - s.p[j - 1][0]) * t, s.p[j - 1][1] + (s.p[j][1] - s.p[j - 1][1]) * t); break; } } };
-      if (s.z > 1) { ctx.lineCap = 'butt'; ctx.strokeStyle = '#141a22'; ctx.lineWidth = 15; path(); ctx.stroke(); } ctx.lineCap = K.lagen || s.z > 1 ? 'butt' : 'round';
-      ctx.strokeStyle = s.z === 0 ? '#8a5a3a' : '#c96f33'; ctx.lineWidth = 9.5; path(); ctx.stroke(); if (K.lagen && vis >= L[L.length - 1] - 4) ctx.lineCap = 'round'; ctx.strokeStyle = s.z === 0 ? '#a96d45' : '#ff9a57'; ctx.lineWidth = 6.5; path(); ctx.stroke();
+      if (s.fuehr) { if (aktiv) { ctx.setLineDash([5, 6]); ctx.strokeStyle = '#e9eef5'; ctx.lineWidth = 1.6; path(); ctx.stroke(); ctx.setLineDash([]); } continue; }
+      if (s.z > 1) { ctx.lineCap = 'butt'; ctx.strokeStyle = '#141a22'; ctx.lineWidth = 15; path(); ctx.stroke(); }
+      ctx.lineCap = K.lagen || s.z > 1 ? 'butt' : 'round';
+      ctx.strokeStyle = s.z === 0 ? '#8a5a3a' : '#c96f33'; ctx.lineWidth = 9.5; path(); ctx.stroke(); if (K.lagen && vis >= len - 4) ctx.lineCap = 'round'; ctx.strokeStyle = s.z === 0 ? '#a96d45' : '#ff9a57'; ctx.lineWidth = 6.5; path(); ctx.stroke();
     }
-    if (!pole) balken(ctx, K.balken);
-    /* Seilspitze */
-    if (K.marken && f >= 1) { ctx.font = '600 11px system-ui, sans-serif'; ctx.fillStyle = '#9aa7b6'; ctx.textAlign = 'center'; for (const m of K.marken) ctx.fillText(m[2], m[0], m[1]); }
-    const last = K.strokes.filter(s => (K.lagen || s.z === 1) && pos > s.s0).pop(); if (last && f < 1) { const L = lens(last.p), vis = Math.min(pos - last.s0, L[L.length - 1]); let j = 1; while (j < L.length - 1 && L[j] < vis) j++; const t = (vis - L[j - 1]) / (L[j] - L[j - 1] || 1), x = last.p[j - 1][0] + (last.p[j][0] - last.p[j - 1][0]) * t, y = last.p[j - 1][1] + (last.p[j][1] - last.p[j - 1][1]) * t; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 4.2, 0, 7); ctx.fill(); }
+    if (!fix) fixZ();
     ctx.lineCap = 'round';
+    if (tips.length) { const x = tips.reduce((a, t) => a + t[0], 0) / tips.length, y = tips.reduce((a, t) => a + t[1], 0) / tips.length; hand(ctx, x, y, tips.length > 1 ? 0 : tips[0][2], tips.length > 1 ? Math.abs(tips[0][1] - tips[tips.length - 1][1]) : 0); }
+    if (K.marken && f >= 1) { ctx.setTransform(k, 0, 0, k, 0, 0); ctx.font = '600 11px system-ui, sans-serif'; ctx.fillStyle = '#9aa7b6'; ctx.textAlign = 'center'; for (const m of K.marken) ctx.fillText(m[2], sp ? 300 - m[0] : m[0], m[1]); }
+    if (f >= 1) return K.fertig || '';
+    let txt = ''; for (const [s, t] of K.schritte || []) if (pos >= s) txt = t; return txt;
   }
   function balken(ctx, b) { const g = b[2] >= b[3] ? ctx.createLinearGradient(0, b[1], 0, b[1] + b[3]) : ctx.createLinearGradient(b[0], 0, b[0] + b[2], 0); g.addColorStop(0, '#aeb7c2'); g.addColorStop(.5, '#7d8794'); g.addColorStop(1, '#4d5560'); ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(b[0], b[1], b[2], b[3], Math.min(b[2], b[3]) / 2); ctx.fill(); }
+  /* Ganzer HMS-Karabiner: unterer Schenkel waagrecht auf y = 95 (Kanten 82 und 108), Verschluss links */
+  function karabiner(ctx) {
+    const p = () => { ctx.beginPath(); ctx.moveTo(96, 95); ctx.lineTo(204, 95); ctx.bezierCurveTo(238, 95, 248, 70, 232, 50); ctx.lineTo(208, 30); ctx.bezierCurveTo(194, 15, 150, 13, 134, 26); ctx.lineTo(70, 64); ctx.bezierCurveTo(52, 78, 64, 95, 96, 95); ctx.closePath(); };
+    ctx.lineCap = 'butt'; ctx.strokeStyle = '#4d5560'; ctx.lineWidth = 26; p(); ctx.stroke(); ctx.strokeStyle = '#7d8794'; ctx.lineWidth = 21; p(); ctx.stroke(); ctx.strokeStyle = '#aeb7c2'; ctx.lineWidth = 6; p(); ctx.stroke();
+    /* Verschluss mit Schraubhülse */
+    ctx.strokeStyle = '#3c434d'; ctx.lineWidth = 27; ctx.beginPath(); ctx.moveTo(126.3, 30.6); ctx.lineTo(79.6, 58.3); ctx.stroke(); ctx.strokeStyle = '#c8a45a'; ctx.lineWidth = 22; ctx.beginPath(); ctx.moveTo(124.4, 31.7); ctx.lineTo(81.5, 57.2); ctx.stroke();
+    ctx.strokeStyle = '#8f7335'; ctx.lineWidth = 1.5; for (const t of [.3, .42, .54, .66]) { const x = 124.4 - 42.9 * t, y = 31.7 + 25.5 * t; ctx.beginPath(); ctx.moveTo(x - 5.6, y - 9.4); ctx.lineTo(x + 5.6, y + 9.4); ctx.stroke(); }
+    ctx.lineCap = 'round';
+  }
+  /* Hand: Daumen und Zeigefinger fassen das Seil an der Spitze (x, y), a = Laufrichtung, spreiz = Abstand zweier Stränge */
+  function hand(ctx, x, y, a, spreiz) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(.85, .85); const d = 7 + (spreiz || 0) / 2;
+    const finger = (x0, y0, x1, y1, w) => { ctx.lineCap = 'round'; ctx.strokeStyle = '#8c6239'; ctx.lineWidth = w + 2.4; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.strokeStyle = '#f0c9a2'; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+    ctx.globalAlpha = .96;
+    /* Handfläche hinter der Spitze, Finger greifen von beiden Seiten */
+    ctx.fillStyle = '#8c6239'; ctx.beginPath(); ctx.ellipse(-27, 0, 15.2, 13.2 + (spreiz || 0) / 4, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#f0c9a2'; ctx.beginPath(); ctx.ellipse(-27, 0, 14, 12 + (spreiz || 0) / 4, 0, 0, 7); ctx.fill();
+    finger(-22, -8, 1, -d, 7.5); finger(-22, 8, 1, d, 8.5); finger(-30, -11, -12, -d - 7, 6.5);
+    ctx.restore();
+  }
   root.Knoten = { KNOTEN, zeichne, frei, FOLGE: ['halbmastwurf', 'mastwurf', 'achter', 'sackstich', 'ankerstich', 'prusik', 'klemmknoten', 'weichesauge'] };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -153,7 +231,9 @@
   const stand = () => { const d = T.data; if (!d.berg) d.berg = { k: {} }; if (!d.berg.k) d.berg.k = {}; return d.berg.k; };
   const faellig = thema => { const s = stand(), t = today(); return KARTEN.filter(c => (!thema || c.t === thema) && (!s[c.id] || s[c.id].f <= t)); };
 
-  views.berg = el => {
+  const SEITEN = [['', 'Übersicht'], ['knoten', 'Knotenkunde'], ['wetter', 'Wetterkunde'], ['situation', 'Situationskunde']];
+  views.berg = (el, teil) => {
+    teil = SEITEN.some(x => x[0] === teil) ? teil : '';
     const s = stand(), themen = ['Knoten', 'Wetter', 'Situation'], name = { Knoten: 'Knotenkunde', Wetter: 'Wetterkunde', Situation: 'Situationskunde' };
     const stage = h('div');
     const start = (thema, alle) => {
@@ -175,21 +255,40 @@
       if (!q.length) { rc(stage, h('div', { class: 'card' }, h('p', { style: 'margin:0' }, 'Heute ist nichts fällig.'))); return; }
       show(); stage.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
-    const sicher = KARTEN.filter(c => s[c.id] && s[c.id].s >= 4).length;
-    rc(el, h('h1', null, 'Bergwissen'),
-      h('p', { class: 'muted' }, 'Knoten, Wetter und Situationen zum Auffrischen. Was Sie wissen, kommt in wachsenden Abständen wieder (1, 3, 7, 16, 35, 80 Tage), was nicht, am nächsten Tag.'),
-      h('div', { class: 'kpis', style: 'margin-bottom:12px' }, kpi(String(faellig().length), 'heute fällig'), kpi(sicher + ' von ' + KARTEN.length, 'sicher (ab 16 Tagen)'), kpi(String(KARTEN.length), 'Karten total')),
-      h('div', { class: 'grid', style: 'margin-bottom:12px' }, themen.map(t => h('div', { class: 'card' }, h('div', { class: 'spread' }, h('b', null, name[t]), h('span', { class: 'pill' + (faellig(t).length ? ' warn' : '') }, faellig(t).length + ' fällig')),
-        h('p', { class: 'small muted' }, KARTEN.filter(c => c.t === t).length + ' Karten'), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => start(t) }, 'Fällige üben'), h('button', { type: 'button', class: 'ghost', onclick: () => start(t, true) }, 'Alle mischen'))))),
-      h('div', { class: 'row', style: 'margin-bottom:12px' }, h('button', { type: 'button', onclick: () => start(null) }, 'Alle fälligen üben (höchstens 12)')),
-      stage,
-      h('h2', { style: 'margin-top:18px' }, 'Knoten animiert'),
-      h('p', { class: 'muted small' }, 'Die acht Knoten der Ortovox Safety Academy Lab Rock. Gezeichnet wird der Verlauf von Seil oder Schlinge, Antippen startet die Animation neu. Die Zeichnungen sind eigene, vereinfachte Darstellungen. Das Legen von Hand zeigt jeweils das Video.'),
-      h('div', { class: 'grid' }, window.Knoten.FOLGE.map(id => window.Knoten.KNOTEN[id]).map((kn, nr) => { const cv = h('canvas', { width: 600, height: 400, style: 'width:100%;aspect-ratio:3/2;display:block;border-radius:12px;background:#141a22;cursor:pointer', role: 'img', 'aria-label': 'Animation ' + kn.name }), K = kn.bau(); let raf = 0;
-        const play = () => { cancelAnimationFrame(raf); const t0 = performance.now(), D = 5200; const step = now => { const f = Math.min(1, (now - t0) / D); window.Knoten.zeichne(cv, K, f); if (f < 1 && document.body.contains(cv)) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); };
-        cv.onclick = play; window.Knoten.zeichne(cv, K, 1); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(play, 400 + nr * 350);
-        return h('div', { class: 'card' }, h('div', { class: 'spread', style: 'margin-bottom:8px' }, h('b', null, kn.name), h('button', { type: 'button', class: 'ghost mini', onclick: play }, 'Abspielen')), cv, h('p', { class: 'small muted', style: 'margin:8px 0 0' }, kn.text), kn.video ? h('p', { class: 'small', style: 'margin:6px 0 0' }, h('a', { href: kn.video, target: '_blank', rel: 'noopener noreferrer' }, 'Video von Ortovox ansehen')) : null); })),
-      h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Auffrischung für Personen mit Ausbildung. Die Karten ersetzen weder einen Kurs noch das Üben am Seil. Knoten zusätzlich von Hand knüpfen. Grundlagen: Ortovox Safety Academy Lab Rock (mit dem Verband Deutscher Berg- und Skiführer), Lehrmeinung der Bergsportverbände (SAC «Bergsport Sommer» und «Bergsport Winter»), SLF, Rega. Im Zweifel gilt die aktuelle Ausgabe dieser Quellen.'));
+    const sicher = KARTEN.filter(c => s[c.id] && s[c.id].s >= 4).length, T1 = { knoten: 'Knoten', wetter: 'Wetter', situation: 'Situation' }[teil];
+    const menu = h('nav', { class: 'subnav', 'aria-label': 'Bergwissen' }, SEITEN.map(([id, t]) => h('a', { href: '#berg' + (id ? '-' + id : ''), 'aria-current': id === teil ? 'page' : null }, t, id && faellig(T1 && id === teil ? T1 : { knoten: 'Knoten', wetter: 'Wetter', situation: 'Situation' }[id]).length ? h('span', { class: 'pill warn' }, String(faellig({ knoten: 'Knoten', wetter: 'Wetter', situation: 'Situation' }[id]).length)) : null)));
+    const hinweis = h('p', { class: 'small muted', style: 'margin-top:14px' }, 'Auffrischung für Personen mit Ausbildung. Die Karten ersetzen weder einen Kurs noch das Üben am Seil. Knoten zusätzlich von Hand knüpfen. Grundlagen: Ortovox Safety Academy Lab Rock (mit dem Verband Deutscher Berg- und Skiführer), Lehrmeinung der Bergsportverbände (SAC «Bergsport Sommer» und «Bergsport Winter»), SLF, Rega. Im Zweifel gilt die aktuelle Ausgabe dieser Quellen.');
+    const uebenKarte = t => h('div', { class: 'card' }, h('div', { class: 'spread' }, h('b', null, 'Üben: ' + name[t]), h('span', { class: 'pill' + (faellig(t).length ? ' warn' : '') }, faellig(t).length + ' fällig')),
+      h('p', { class: 'small muted' }, KARTEN.filter(c => c.t === t).length + ' Karten, davon ' + KARTEN.filter(c => c.t === t && MC[c.id]).length + ' mit Auswahlantworten'), h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => start(t) }, 'Fällige üben'), h('button', { type: 'button', class: 'ghost', onclick: () => start(t, true) }, 'Alle mischen')));
+    const nachschlagen = t => h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Nachschlagen'), KARTEN.filter(c => c.t === t).map(c => h('details', { class: 'nach' }, h('summary', null, c.f), h('ul', { style: 'margin:8px 0 4px;padding-left:20px' }, c.a.map(x => h('li', { style: 'margin:4px 0' }, x))))));
+    if (!teil) {
+      rc(el, h('h1', null, 'Bergwissen'), menu,
+        h('p', { class: 'muted' }, 'Knoten, Wetter und Situationen zum Auffrischen. Was Sie wissen, kommt in wachsenden Abständen wieder (1, 3, 7, 16, 35, 80 Tage), was nicht, am nächsten Tag.'),
+        h('div', { class: 'kpis', style: 'margin-bottom:12px' }, kpi(String(faellig().length), 'heute fällig'), kpi(sicher + ' von ' + KARTEN.length, 'sicher (ab 16 Tagen)'), kpi(String(KARTEN.length), 'Karten total')),
+        h('div', { class: 'row', style: 'margin-bottom:12px' }, h('button', { type: 'button', onclick: () => start(null) }, 'Alle fälligen üben (höchstens 12)')),
+        stage,
+        h('div', { class: 'grid', style: 'margin-top:12px' }, [['knoten', 'Knoten', 'Acht Knoten als Animation mit Handgriffen, dazu die Karten zur Anwendung.'], ['wetter', 'Wetter', 'Wetterzeichen, Gewitter, Föhn, Temperatur und Wind.'], ['situation', 'Situation', 'Notfall, Abseilen, Standplatz, Lawine, Umkehr.']].map(([id, t, txt]) => h('a', { class: 'card tile', href: '#berg-' + id, style: 'text-decoration:none;color:inherit' }, h('div', { class: 'spread' }, h('b', null, name[t]), h('span', { class: 'pill' + (faellig(t).length ? ' warn' : '') }, faellig(t).length + ' fällig')), h('p', { class: 'small muted', style: 'margin:8px 0 0' }, txt)))),
+        hinweis);
+      return;
+    }
+    if (teil !== 'knoten') { rc(el, h('h1', null, name[T1]), menu, uebenKarte(T1), stage, nachschlagen(T1), hinweis); return; }
+    /* Knotenkunde: ein Knoten gross, Auswahl über Unterpunkte */
+    const buehne = h('div'), wahl = h('div', { class: 'subnav knw', role: 'group', 'aria-label': 'Knoten wählen' });
+    const zeige = id => {
+      const kn = window.Knoten.KNOTEN[id]; T.LS.set('bergKnoten', id);
+      wahl.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.id === id)));
+      const cv = h('canvas', { width: 900, height: 600, style: 'width:100%;aspect-ratio:3/2;display:block;border-radius:12px;background:#141a22;cursor:pointer', role: 'img', 'aria-label': 'Animation ' + kn.name }), K = kn.bau(), cap = h('p', { class: 'kcap' }, K.fertig || ''); let raf = 0, spiegel = false;
+      const bild = f => { const t = window.Knoten.zeichne(cv, K, f, { spiegel }); if (cap.textContent !== t) cap.textContent = t; };
+      const play = () => { cancelAnimationFrame(raf); const t0 = performance.now(), D = Math.max(8000, K.tot * 24); const step = now => { const f = Math.min(1, (now - t0) / D); bild(f); if (f < 1 && document.body.contains(cv)) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); };
+      cv.onclick = play; bild(1); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(play, 300);
+      const seite = kn.seiten ? h('div', { class: 'row', role: 'group', 'aria-label': 'Bremshand', style: 'margin:10px 0 0' }, ['Bremshand rechts', 'Bremshand links'].map((t, i) => { const b = h('button', { type: 'button', class: i ? 'ghost mini' : 'mini', 'aria-pressed': String(!i) }, t); b.onclick = () => { spiegel = !!i; seite.querySelectorAll('button').forEach((x, k) => { x.className = k === i ? 'mini' : 'ghost mini'; x.setAttribute('aria-pressed', String(k === i)); }); play(); }; return b; })) : null;
+      rc(buehne, h('div', { class: 'card knoten' }, h('div', { class: 'spread', style: 'margin-bottom:8px' }, h('h2', { style: 'margin:0' }, kn.name), h('button', { type: 'button', class: 'ghost mini', onclick: play }, 'Abspielen')), h('div', { class: 'kngrid' }, h('div', null, cv, cap, seite), h('div', null, h('p', { style: 'margin:0' }, kn.text), kn.seiten ? h('p', { class: 'small muted' }, 'Bremshand rechts: Verschluss links, Bremsseil rechts am Karabinerrücken. Bremshand links: Karabiner umgekehrt einhängen, alles seitenverkehrt.') : null, kn.video ? h('p', { class: 'small' }, h('a', { href: kn.video, target: '_blank', rel: 'noopener noreferrer' }, 'Video von Ortovox ansehen')) : null))));
+    };
+    window.Knoten.FOLGE.forEach(id => { const b = h('button', { type: 'button', class: 'ghost mini', 'aria-pressed': 'false' }, window.Knoten.KNOTEN[id].name.replace(/ \(.*/, '')); b.dataset.id = id; b.onclick = () => zeige(id); wahl.append(b); });
+    rc(el, h('h1', null, 'Knotenkunde'), menu,
+      h('p', { class: 'muted small' }, 'Die acht Knoten der Ortovox Safety Academy Lab Rock. Die Hand führt Seil oder Schlinge Schritt für Schritt, der Text unter dem Bild nennt den Handgriff. Antippen startet die Animation neu. Die Zeichnungen sind eigene, vereinfachte Darstellungen, das Video zeigt das Legen am echten Seil.'),
+      wahl, buehne, h('div', { style: 'height:12px' }), uebenKarte('Knoten'), stage, nachschlagen('Knoten'), hinweis);
+    zeige(window.Knoten.KNOTEN[T.LS.get('bergKnoten', '')] ? T.LS.get('bergKnoten', '') : window.Knoten.FOLGE[0]);
   };
   T.berg = { KARTEN, faellig, MC };
 })();
