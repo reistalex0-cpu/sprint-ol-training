@@ -302,3 +302,8 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:rgb(234 217 191/.
 .tiles>:nth-child(2){animation-delay:.05s}.tiles>:nth-child(3){animation-delay:.1s}.tiles>:nth-child(4){animation-delay:.15s}.tiles>:nth-child(5){animation-delay:.2s}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.mc{display:grid;gap:8px}
+.mcopt{border-radius:12px!important;text-align:left;padding:11px 14px;font-weight:500;line-height:1.35;white-space:normal;min-height:44px}
+.mcopt.right{border-color:var(--ok);background:rgb(143 212 154/.16);color:var(--ink);opacity:1}
+.mcopt.wrong{border-color:var(--bad);background:rgb(240 138 138/.14);color:var(--ink);opacity:1}
+.mcopt:disabled:not(.right):not(.wrong){opacity:.55}
