@@ -320,7 +320,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:rgb(234 217 191/.
 .subnav a{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);text-decoration:none;color:inherit;font-size:14px;font-weight:600}
 .subnav a[aria-current=page]{background:linear-gradient(180deg,#f6ead6,var(--pri));color:#14181d;border-color:transparent}
 .subnav.knw button[aria-pressed=true]{background:var(--pri);color:#14181d;border-color:transparent}
-.kngrid{display:grid;gap:16px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}
+.kngrid{display:grid;gap:16px;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:start}
 @media(max-width:900px){.kngrid{grid-template-columns:1fr}}
 details.nach{border-top:1px solid var(--line);padding:9px 0}
 details.nach summary{cursor:pointer;font-weight:600;line-height:1.35}

@@ -10,9 +10,9 @@
     const S = cr(P), L = lens(S), X = crossings(S), at = v => { const i = Math.floor(v); return L[i] + (v - i) * (L[i + 1] - L[i]); };
     const vis = []; X.forEach((x, k) => { vis.push({ s: at(x[0]), k }); vis.push({ s: at(x[1]), k }); }); vis.sort((a, b) => a.s - b.s);
     const strokes = [{ p: S, z: 1, s0: 0 }]; let over = first === 'O', okAlt = true; const seen = {};
-    for (const v of vis) { if (seen[v.k] != null && seen[v.k] === over) okAlt = false; seen[v.k] = over; if (over) strokes.push({ p: cut(S, L, v.s - 13, v.s + 13), z: 2, s0: Math.max(0, v.s - 13) }); over = !over; }
+    for (const v of vis) { v.over = over; if (seen[v.k] != null && seen[v.k] === over) okAlt = false; seen[v.k] = over; if (over) strokes.push({ p: cut(S, L, v.s - 13, v.s + 13), z: 2, s0: Math.max(0, v.s - 13) }); over = !over; }
     const tot = L[L.length - 1];
-    return { strokes, n: X.length, code: vis.map(v => v.k + 1).join(' '), okAlt, tot, schritte: (schritte || []).map(([a, t]) => [a * tot, t]), fertig };
+    return { strokes, n: X.length, code: vis.map(v => v.k + 1).join(' '), okAlt, tot, besuche: vis.map(v => [v.s, v.over ? 1 : -1]), schritte: (schritte || []).map(([a, t]) => [a * tot, t]), fertig };
   }
   const seg = (z, ...P) => ({ z, p: P.length > 2 ? cr(P, 10) : P });
   const st = (t, o, mehr) => Object.assign(o, { t }, mehr);
@@ -130,7 +130,52 @@
     finger(-22, -8, 1, -d, 7.5); finger(-22, 8, 1, d, 8.5); finger(-30, -11, -12, -d - 7, 6.5);
     ctx.restore();
   }
-  root.Knoten = { KNOTEN, zeichne, frei, FOLGE: ['halbmastwurf', 'mastwurf', 'achter', 'sackstich', 'ankerstich', 'prusik', 'klemmknoten', 'weichesauge'] };
+
+  /* ---------- Räumliche Darstellung ---------- */
+  const KARP = (() => { const P = [], bz = (a, b, c, d) => { for (let i = 1; i <= 14; i++) { const t = i / 14, u = 1 - t; P.push([u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0], u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1]]); } }, ln = (a, b, n) => { for (let i = 1; i <= n; i++) P.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
+    P.push([96, 95]); ln([96, 95], [204, 95], 24); bz([204, 95], [238, 95], [248, 70], [232, 50]); ln([232, 50], [208, 30], 7); bz([208, 30], [194, 15], [150, 13], [134, 26]); const g0 = P.length; ln([134, 26], [70, 64], 16); const g1 = P.length; bz([70, 64], [52, 78], [64, 95], [96, 95]); return { P, g0: g0 + 2, g1: g1 - 3 }; })();
+  /* Tiefe je Strich aus der Ebene, an den Übergängen weich verbunden. Ergebnis: je Strich Punkte [x, y, z, s] */
+  function raum(K) {
+    if (K.r3) return K.r3;
+    const Rf = K.kar ? 10 : K.balken ? 11 : 0, tief = z => Rf ? (z <= 0 ? -(Rf + 5) : z === 1 ? Rf + 5 : z === 2 ? Rf + 11 : z >= 5 ? Rf + 24 : Rf + 14) : (z - 1) * 9;
+    const dicht = p => { const o = [p[0]]; for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3)); for (let k = 1; k <= n; k++) o.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } return o; };
+    if (!K.lagen) { const s = K.strokes[0], p = dicht(s.p), L = lens(p); K.r3 = [p.map((q, i) => { let z = 0; for (const [bs, o] of K.besuche) { const d = Math.abs(L[i] - bs) / 20; if (d < 1) z += o * 6.5 * (1 + Math.cos(Math.PI * d)) / 2; } return [q[0], q[1], z, L[i]]; })]; return K.r3; }
+    const key = q => Math.round(q[0]) + ',' + Math.round(q[1]), enden = {};
+    K.strokes.forEach((s, i) => { if (s.fuehr) return; for (const e of [0, 1]) { const k = key(s.p[e ? s.p.length - 1 : 0]); (enden[k] = enden[k] || []).push(i); } });
+    K.r3 = K.strokes.map((s, i) => { const p = dicht(s.p), L = lens(p), len = L[L.length - 1], d0 = tief(s.z), r = Math.min(13, len / 2);
+      const ziel = e => { const n = (enden[key(s.p[e ? s.p.length - 1 : 0])] || []).filter(j => j !== i && K.strokes[j].e0 == null); return n.length ? (d0 + tief(K.strokes[n[0]].z)) / 2 : d0; }, za = s.fuehr ? d0 : ziel(0), zb = s.fuehr ? d0 : ziel(1);
+      return p.map((q, j) => { let z = d0; if (L[j] < r) z = d0 + (za - d0) * (1 - L[j] / r); else if (len - L[j] < r) z = d0 + (zb - d0) * (1 - (len - L[j]) / r); return [q[0], q[1], z, s.s0 + L[j]]; }); });
+    return K.r3;
+  }
+  const farbe = (c, k) => 'rgb(' + c.map(v => Math.max(0, Math.min(255, Math.round(v * k)))).join(',') + ')';
+  /* 3D-Bild bis zum Anteil f. opt: spiegel, yaw, pitch (Bogenmass), hand (false = ohne). Gibt den Schritttext zurück. */
+  function zeichne3(cv, K, f, opt) {
+    opt = opt || {}; const ctx = cv.getContext('2d'), k = cv.width / 300, sp = opt.spiegel, ya = opt.yaw == null ? -.45 : opt.yaw, pi = opt.pitch == null ? .3 : opt.pitch, ca = Math.cos(ya), sa = Math.sin(ya), cb = Math.cos(pi), sb = Math.sin(pi);
+    ctx.setTransform(k, 0, 0, k, 0, 0); ctx.clearRect(0, 0, 300, 200); ctx.lineJoin = 'round'; ctx.setLineDash([]);
+    const T3 = (x, y, z) => { x = (sp ? 300 - x : x) - 150; y -= 100; const x1 = x * ca + z * sa, z1 = -x * sa + z * ca; return [x1 * .92 + 150, (y * cb - z1 * sb) * .92 + 100, y * sb + z1 * cb]; };
+    const R = raum(K), pos = f * K.tot, items = [], add = (a, b, r, c) => { const A = T3(a[0], a[1], a[2]), B = T3(b[0], b[1], b[2]); items.push([(A[2] + B[2]) / 2, A, B, r, c]); };
+    if (K.kar) { const P = KARP.P; for (let i = 1; i < P.length; i++) add([P[i - 1][0], P[i - 1][1], 0], [P[i][0], P[i][1], 0], i > KARP.g0 && i <= KARP.g1 ? 11.5 : 10, i > KARP.g0 && i <= KARP.g1 ? [205, 168, 92] : [150, 160, 172]); }
+    if (K.balken) for (let y = 6; y < 194; y += 4) add([150, y, 0], [150, Math.min(194, y + 4), 0], 11, [150, 160, 172]);
+    let tip = null, n = 0, fuehr = null;
+    K.strokes.forEach((s, i) => {
+      if (!K.lagen && i) return; const p = R[K.lagen ? i : 0]; if (pos <= s.s0 || (s.e0 != null && pos >= s.e0 && f < 1) || (s.e0 != null && f >= 1)) return;
+      const ende = p[p.length - 1][3]; if (s.fuehr) { if (f < 1 && pos < ende) fuehr = p.filter(q => q[3] <= pos); if (!(f < 1 && pos < ende)) return; }
+      let last = null; for (let j = 1; j < p.length; j++) { if (p[j][3] > pos) break; if (!s.fuehr) add(p[j - 1], p[j], 4.75, [255, 154, 87]); last = j; }
+      if (f < 1 && pos < ende && last != null && s.e0 == null) { const A = T3(...p[Math.max(0, last - 1)]), B = T3(...p[last]); tip = tip ? [(tip[0] * n + B[0]) / (n + 1), (tip[1] * n + B[1]) / (n + 1), 0, Math.max(tip[3], Math.abs(tip[1] - B[1]))] : [B[0], B[1], Math.atan2(B[1] - A[1], B[0] - A[0]), 0]; n++; }
+    });
+    items.sort((a, b) => a[0] - b[0]);
+    for (const [z, A, B, r, c] of items) { const h = Math.max(.62, Math.min(1.08, .86 + z / 110));
+      ctx.lineCap = 'butt'; ctx.strokeStyle = '#0d1218'; ctx.lineWidth = 2 * r + 2.6; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+      ctx.lineCap = 'round'; ctx.strokeStyle = farbe(c, h * .8); ctx.lineWidth = 2 * r; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+      ctx.lineCap = 'butt'; ctx.strokeStyle = farbe(c, h); ctx.lineWidth = 1.35 * r; ctx.beginPath(); ctx.moveTo(A[0] - r * .16, A[1] - r * .2); ctx.lineTo(B[0] - r * .16, B[1] - r * .2); ctx.stroke();
+      ctx.strokeStyle = farbe(c, h * 1.22); ctx.lineWidth = .5 * r; ctx.beginPath(); ctx.moveTo(A[0] - r * .34, A[1] - r * .42); ctx.lineTo(B[0] - r * .34, B[1] - r * .42); ctx.stroke(); }
+    if (fuehr && fuehr.length > 1) { ctx.setLineDash([5, 6]); ctx.strokeStyle = '#e9eef5'; ctx.lineWidth = 1.6; ctx.beginPath(); fuehr.forEach((q, i) => { const A = T3(q[0], q[1], q[2]); i ? ctx.lineTo(A[0], A[1]) : ctx.moveTo(A[0], A[1]); }); ctx.stroke(); ctx.setLineDash([]); }
+    if (tip && opt.hand !== false) hand(ctx, tip[0], tip[1], n > 1 ? 0 : tip[2], n > 1 ? tip[3] : 0);
+    if (K.marken && f >= 1 && opt.marken !== false) { ctx.font = '600 10.5px system-ui, sans-serif'; ctx.fillStyle = '#9aa7b6'; ctx.textAlign = 'center'; for (const m of K.marken) { const A = T3(m[0], m[1], 0); ctx.fillText(m[2], Math.max(28, Math.min(272, A[0])), Math.max(10, Math.min(194, A[1]))); } }
+    if (f >= 1) return K.fertig || '';
+    let txt = ''; for (const [s, t] of K.schritte || []) if (pos >= s) txt = t; return txt;
+  }
+  root.Knoten = { KNOTEN, zeichne, zeichne3, raum, frei, FOLGE: ['halbmastwurf', 'mastwurf', 'achter', 'sackstich', 'ankerstich', 'prusik', 'klemmknoten', 'weichesauge'] };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* Bergwissen: Lernkarten zu Knoten, Wetter und Situationen mit Wiederholung in wachsenden Abständen (Karteikasten).
@@ -277,16 +322,25 @@
     const zeige = id => {
       const kn = window.Knoten.KNOTEN[id]; T.LS.set('bergKnoten', id);
       wahl.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.id === id)));
-      const cv = h('canvas', { width: 900, height: 600, style: 'width:100%;aspect-ratio:3/2;display:block;border-radius:12px;background:#141a22;cursor:pointer', role: 'img', 'aria-label': 'Animation ' + kn.name }), K = kn.bau(), cap = h('p', { class: 'kcap' }, K.fertig || ''); let raf = 0, spiegel = false;
-      const bild = f => { const t = window.Knoten.zeichne(cv, K, f, { spiegel }); if (cap.textContent !== t) cap.textContent = t; };
-      const play = () => { cancelAnimationFrame(raf); const t0 = performance.now(), D = Math.max(8000, K.tot * 24); const step = now => { const f = Math.min(1, (now - t0) / D); bild(f); if (f < 1 && document.body.contains(cv)) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); };
-      cv.onclick = play; bild(1); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(play, 300);
-      const seite = kn.seiten ? h('div', { class: 'row', role: 'group', 'aria-label': 'Bremshand', style: 'margin:10px 0 0' }, ['Bremshand rechts', 'Bremshand links'].map((t, i) => { const b = h('button', { type: 'button', class: i ? 'ghost mini' : 'mini', 'aria-pressed': String(!i) }, t); b.onclick = () => { spiegel = !!i; seite.querySelectorAll('button').forEach((x, k) => { x.className = k === i ? 'mini' : 'ghost mini'; x.setAttribute('aria-pressed', String(k === i)); }); play(); }; return b; })) : null;
-      rc(buehne, h('div', { class: 'card knoten' }, h('div', { class: 'spread', style: 'margin-bottom:8px' }, h('h2', { style: 'margin:0' }, kn.name), h('button', { type: 'button', class: 'ghost mini', onclick: play }, 'Abspielen')), h('div', { class: 'kngrid' }, h('div', null, cv, cap, seite), h('div', null, h('p', { style: 'margin:0' }, kn.text), kn.seiten ? h('p', { class: 'small muted' }, 'Bremshand rechts: Verschluss links, Bremsseil rechts am Karabinerrücken. Bremshand links: Karabiner umgekehrt einhängen, alles seitenverkehrt.') : null, kn.video ? h('p', { class: 'small' }, h('a', { href: kn.video, target: '_blank', rel: 'noopener noreferrer' }, 'Video von Ortovox ansehen')) : null))));
+      const mk = t => h('canvas', { width: 900, height: 600, style: 'width:100%;aspect-ratio:3/2;display:block;border-radius:12px;background:#141a22;touch-action:none', role: 'img', 'aria-label': t + ' ' + kn.name });
+      const cv = mk('Animation'), fix = mk('Fertiger Knoten in 3D'), K = kn.bau(), cap = h('p', { class: 'kcap' }, K.fertig || ''); let raf = 0, spiegel = false, yaw = .6, pitch = .4; cv.style.cursor = 'pointer'; fix.style.cursor = 'grab';
+      const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const bild = (f, t) => { const txt = window.Knoten.zeichne3(cv, K, f, { spiegel, yaw: -.42 + (ruhig ? 0 : .16 * Math.sin(t / 1700)), pitch: .3 }); if (cap.textContent !== txt) cap.textContent = txt; };
+      const fertig = () => window.Knoten.zeichne3(fix, K, 1, { spiegel, yaw, pitch, marken: false });
+      const play = () => { cancelAnimationFrame(raf); const t0 = performance.now(), D = Math.max(8000, K.tot * 24); const step = now => { const f = Math.min(1, (now - t0) / D); bild(f, now - t0); if (f < 1 && document.body.contains(cv)) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); };
+      cv.onclick = play; bild(1, 0); fertig(); if (!ruhig) setTimeout(play, 300);
+      /* Fertigen Knoten mit Maus oder Finger drehen */
+      let zieh = null; fix.onpointerdown = e => { zieh = [e.clientX, e.clientY, yaw, pitch]; fix.setPointerCapture(e.pointerId); fix.style.cursor = 'grabbing'; };
+      fix.onpointermove = e => { if (!zieh) return; yaw = zieh[2] + (e.clientX - zieh[0]) / 110; pitch = Math.max(-1.2, Math.min(1.2, zieh[3] + (e.clientY - zieh[1]) / 110)); fertig(); }; fix.onpointerup = fix.onpointercancel = () => { zieh = null; fix.style.cursor = 'grab'; };
+      fix.tabIndex = 0; fix.onkeydown = e => { const d = { ArrowLeft: [-.15, 0], ArrowRight: [.15, 0], ArrowUp: [0, -.15], ArrowDown: [0, .15] }[e.key]; if (!d) return; e.preventDefault(); yaw += d[0]; pitch = Math.max(-1.2, Math.min(1.2, pitch + d[1])); fertig(); };
+      const seite = kn.seiten ? h('div', { class: 'row', role: 'group', 'aria-label': 'Bremshand', style: 'margin:10px 0 0' }, ['Bremshand rechts', 'Bremshand links'].map((t, i) => { const b = h('button', { type: 'button', class: i ? 'ghost mini' : 'mini', 'aria-pressed': String(!i) }, t); b.onclick = () => { spiegel = !!i; seite.querySelectorAll('button').forEach((x, k) => { x.className = k === i ? 'mini' : 'ghost mini'; x.setAttribute('aria-pressed', String(k === i)); }); fertig(); play(); }; return b; })) : null;
+      rc(buehne, h('div', { class: 'card knoten' }, h('div', { class: 'spread', style: 'margin-bottom:8px' }, h('h2', { style: 'margin:0' }, kn.name), h('button', { type: 'button', class: 'ghost mini', onclick: play }, 'Abspielen')),
+        h('div', { class: 'kngrid' }, h('div', null, h('div', { class: 'small muted', style: 'margin-bottom:4px' }, 'Schritt für Schritt'), cv, cap, seite), h('div', null, h('div', { class: 'small muted', style: 'margin-bottom:4px' }, 'Fertiger Knoten, zum Drehen ziehen'), fix)),
+        h('p', { style: 'margin:12px 0 0' }, kn.text), kn.seiten ? h('p', { class: 'small muted' }, 'Bremshand rechts: Verschluss links, Bremsseil rechts am Karabinerrücken. Bremshand links: Karabiner umgekehrt einhängen, alles seitenverkehrt.') : null, kn.video ? h('p', { class: 'small' }, h('a', { href: kn.video, target: '_blank', rel: 'noopener noreferrer' }, 'Video von Ortovox ansehen')) : null));
     };
     window.Knoten.FOLGE.forEach(id => { const b = h('button', { type: 'button', class: 'ghost mini', 'aria-pressed': 'false' }, window.Knoten.KNOTEN[id].name.replace(/ \(.*/, '')); b.dataset.id = id; b.onclick = () => zeige(id); wahl.append(b); });
     rc(el, h('h1', null, 'Knotenkunde'), menu,
-      h('p', { class: 'muted small' }, 'Die acht Knoten der Ortovox Safety Academy Lab Rock. Die Hand führt Seil oder Schlinge Schritt für Schritt, der Text unter dem Bild nennt den Handgriff. Antippen startet die Animation neu. Die Zeichnungen sind eigene, vereinfachte Darstellungen, das Video zeigt das Legen am echten Seil.'),
+      h('p', { class: 'muted small' }, 'Die acht Knoten der Ortovox Safety Academy Lab Rock. In der Animation führt die Hand Seil oder Schlinge Schritt für Schritt in 3D, der Text darunter nennt den Handgriff. Daneben (am Handy darunter) steht der fertige Knoten als 3D-Bild, das sich mit Maus oder Finger drehen lässt. Antippen der Animation startet sie neu. Die Zeichnungen sind eigene, vereinfachte Darstellungen, das Video zeigt das Legen am echten Seil.'),
       wahl, buehne, h('div', { style: 'height:12px' }), uebenKarte('Knoten'), stage, nachschlagen('Knoten'), hinweis);
     zeige(window.Knoten.KNOTEN[T.LS.get('bergKnoten', '')] ? T.LS.get('bergKnoten', '') : window.Knoten.FOLGE[0]);
   };
