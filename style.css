@@ -349,3 +349,6 @@ details.nach summary{cursor:pointer;font-weight:600;line-height:1.35}
   .gsub:not([hidden]){display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;margin:0;padding:8px 10px 0;scrollbar-width:none}
   .gsub a{flex:none;min-height:32px;padding:0 12px;font-size:13px}
 }
+
+/* Steuerung mit Spielraum (ab v2.30.0) */
+.sollist td.eo{font-weight:600}.sollist td.eo.ok{color:var(--ok,#4cc38a)}.sollist td.eo.ab{color:var(--muted)}

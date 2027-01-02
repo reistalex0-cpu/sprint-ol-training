@@ -57,14 +57,21 @@ function metricsCard(a) {
   const m = metrics(a); if (!m.length) return null;
   return h('section', { class: 'card', style: 'margin-bottom:12px' }, h('div', { class: 'spread' }, h('span', { class: 'lab' }, 'Kennzahlen')), m.map(q => h('div', { class: 'trow' }, h('div', null, q.l, h('div', { class: 'small muted' }, q.sub)), h('b', null, q.v))));
 }
+/* Steuerung mit Spielraum: Soll-Werte sind Richtwerte. Innerhalb des Spielraums gilt eine Einheit als «im Rahmen»,
+   massgebend ist das Ziel der Einheit. Der Spielraum (in %) liegt in den Daten und gilt damit auf allen Geräten. */
+const spielraum = () => { const v = Number(T.data.steuerung?.spielraum); return v >= 5 && v <= 50 ? v : 20; };
+const einordnung = (ist, soll, tol) => { if (!ist || !soll) return ['', '']; const p = Math.round((ist / soll - 1) * 100); return Math.abs(p) <= tol ? ['im Rahmen', 'ok'] : [(p > 0 ? 'mehr' : 'weniger') + ' (' + (p > 0 ? '+' : '') + p + ' %)', 'ab']; };
+const zielVon = pe => { const m = /^[\s\-•]*ZIEL(?: DER EINHEIT)?\s*:\s*(.+)$/im.exec(pe?.description || ''); return m ? m[1].trim() : ''; };
 function planCard(a, pe) {
   if (!pe) return null;
-  const line = (l, soll, ist, d) => h('tr', null, h('td', null, l), h('td', null, soll || '–'), h('td', null, ist || '–'), h('td', { style: 'font-weight:600' }, d));
-  return h('section', { class: 'card', style: 'margin-bottom:12px' }, h('div', { class: 'spread' }, h('span', { class: 'lab' }, 'Soll und Ist'), h('a', { class: 'small', href: '#plan-' + pe.id }, 'Plan: ' + (pe.name || sportName(pe.type)))),
-    h('table', { class: 'sollist' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Soll'), h('th', null, 'Ist'), h('th', null, 'Abweichung'))), h('tbody', null,
-      line('Dauer', dur(pe.moving_time), dur(a.moving_time), dev(a.moving_time, pe.moving_time)), line('Load', pe.icu_training_load || '', a.icu_training_load ?? '', dev(a.icu_training_load, pe.icu_training_load)),
-      pe.distance ? line('Distanz', km(pe.distance), km(a.distance), dev(a.distance, pe.distance)) : null)),
-    pe.icu_training_load ? null : h('p', { class: 'small muted', style: 'margin:8px 0 0' }, 'Für diese Einheit war kein Soll-Load geplant. Neue Einheiten erhalten ihn bei der Planung.'));
+  const tol = spielraum(), ziel = zielVon(pe);
+  const line = (l, soll, ist, e) => h('tr', null, h('td', null, l), h('td', null, soll || '–'), h('td', null, ist || '–'), h('td', { class: 'eo ' + e[1] }, e[0]));
+  return h('section', { class: 'card', style: 'margin-bottom:12px' }, h('div', { class: 'spread' }, h('span', { class: 'lab' }, 'Richtwert und Ist'), h('a', { class: 'small', href: '#plan-' + pe.id }, 'Plan: ' + (pe.name || sportName(pe.type)))),
+    ziel ? h('p', { style: 'margin:8px 0 0' }, h('b', null, 'Ziel der Einheit: '), ziel) : null,
+    h('table', { class: 'sollist' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Richtwert'), h('th', null, 'Ist'), h('th', null, 'Einordnung'))), h('tbody', null,
+      line('Dauer', dur(pe.moving_time), dur(a.moving_time), einordnung(a.moving_time, pe.moving_time, tol)), line('Load', pe.icu_training_load || '', a.icu_training_load ?? '', einordnung(a.icu_training_load, pe.icu_training_load, Math.round(tol * 1.25))),
+      pe.distance ? line('Distanz', km(pe.distance), km(a.distance), einordnung(a.distance, pe.distance, tol)) : null)),
+    h('p', { class: 'small muted', style: 'margin:8px 0 0' }, 'Richtwerte mit Spielraum (Dauer und Distanz ± ' + tol + ' %, Load ± ' + Math.round(tol * 1.25) + ' %). Massgebend ist, ob das Ziel der Einheit erreicht wurde, nicht die genaue Zahl.' + (pe.icu_training_load ? '' : ' Für diese Einheit war kein Load geplant.')));
 }
 
 /* ---------- Kurzauswertung pro Einheit ----------
@@ -93,6 +100,7 @@ function assess(a, force) {
       T.garmin ? T.garmin.activityText(a) : '',
       gdet,
       plan ? 'GEPLANT WAR: ' + [plan.name, sportName(plan.type), dur(plan.moving_time) ? 'Soll-Dauer ' + dur(plan.moving_time) + ' (Ist ' + dev(a.moving_time, plan.moving_time) + ')' : '', plan.icu_training_load ? 'Soll-Load ' + plan.icu_training_load + ' (Ist ' + dev(a.icu_training_load, plan.icu_training_load) + ')' : ''].filter(Boolean).join(', ') + (plan.description ? '\nBeschreibung Plan: ' + String(plan.description).slice(0, 900) : '') : 'GEPLANT WAR: keine zugeordnete geplante Einheit.',
+      'STEUERUNG: Richtwerte mit Spielraum, Dauer ± ' + spielraum() + ' %, Load ± ' + Math.round(spielraum() * 1.25) + ' %. Massgebend ist das Ziel der Einheit.',
       'UMFELD: ' + [ph ? 'Phase ' + ph.name + (ph.schwerpunkt ? ' (' + ph.schwerpunkt + ')' : '') : '', wk ? 'Wochenziel ' + (wk.lauf ?? '-') + ' h Laufen, ' + (wk.total ?? '-') + ' h total' + (T.weekType(wk) ? ', Wochentyp ' + T.weekType(wk).typ : '') : '', w ? 'Fitness ' + num(w.ctl) + ', Ermüdung ' + num(w.atl) + ', Form ' + num(w.ctl - w.atl) : '', race ? 'Hauptziel ' + race.name + ' in ' + Math.max(0, daysBetween(day, race.von)) + ' Tagen' : '', d.werte?.schwellePuls ? 'Schwellenpuls ' + d.werte.schwellePuls : '', d.werte?.hfMax ? 'HFmax ' + d.werte.hfMax : ''].filter(Boolean).join('; '),
       T.garmin ? T.garmin.summary(addDays(day, 1) <= today() ? addDays(day, 1) : day, 4) : '',
       'LETZTE 7 TAGE DAVOR:\n' + (ac.filter(x => x.type && x.id !== a.id).map(line).join('\n') || 'keine Einheiten')].filter(Boolean).join('\n');
@@ -514,6 +522,11 @@ T.processOrders = processOrders;
   views.einstellungen = (el, ...r) => { base(el, ...r);
     const list = (T.data.auftraege || []).slice(-5).reverse(), on = h('input', { type: 'checkbox', style: 'width:auto;min-height:0' }); on.checked = LS.get('orders', true);
     on.addEventListener('change', () => { LS.set('orders', on.checked); toast(on.checked ? 'Aufträge werden automatisch ausgeführt' : 'Aufträge werden nicht mehr ausgeführt'); if (on.checked) processOrders(); });
+    const sr = h('select', { style: 'width:auto', 'aria-label': 'Spielraum der Steuerung' }, [[10, 'eng (± 10 %)'], [20, 'normal (± 20 %)'], [30, 'weit (± 30 %)']].map(q => h('option', { value: q[0], selected: spielraum() === q[0] ? '' : null }, q[1])));
+    sr.addEventListener('change', () => { (T.data.steuerung || (T.data.steuerung = {})).spielraum = Number(sr.value); T.changed(); toast('Spielraum gespeichert'); });
+    el.append(h('section', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Steuerung mit Spielraum'),
+      h('p', { class: 'muted small' }, 'Geplante Dauer und Load sind Richtwerte. Innerhalb des Spielraums gilt eine Einheit als «im Rahmen». Beurteilt wird, ob das Ziel der Einheit erreicht wurde. Tage tauschen oder eine gleichwertige Form wählen (z. B. Skitour statt Dauerlauf) ist erlaubt, solange der Reiz stimmt.'),
+      h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px' }, 'Spielraum für Dauer und Distanz', sr)));
     el.append(h('section', { class: 'card', style: 'margin-top:12px' }, h('h2', { style: 'margin-top:0' }, 'Aufträge von Claude'),
       h('p', { class: 'muted small' }, 'Claude legt Planänderungen als Auftrag in den Unterordner «auftraege» des Speicherordners. Das Portal überträgt sie nach intervals.icu, sobald es geöffnet und verbunden ist. Betroffen sind nur geplante Einheiten und Notizen ab heute, nie absolvierte Einheiten.'),
       h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px' }, on, 'Aufträge automatisch ausführen'),
